@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { verificationEnabled } from '@/lib/verify'
+import { verificationEnabled, verificationSkipped } from '@/lib/verify'
 import { deliveryFeeFor, loadDeliveryRules } from '@/lib/delivery'
 import { findTable, openSession } from '@/lib/tables'
 import { createAdminClient } from '@/lib/supabase/admin'
@@ -96,7 +96,7 @@ export async function POST(req: NextRequest) {
     let verificationId: string | null = null
     if (!isDineIn && link) {
       phone = link.phone
-    } else if (!isDineIn && (isSecondaryBranch(slug) || await verificationEnabled(supabase))) {
+    } else if (!isDineIn && !(await verificationSkipped(supabase, slug)) && (isSecondaryBranch(slug) || await verificationEnabled(supabase))) {
       const { data: v } = verifySecret
         ? await supabase.from('wa_verifications').select('id, phone, verified_at, consumed_at, created_at').eq('secret', verifySecret).maybeSingle()
         : { data: null }

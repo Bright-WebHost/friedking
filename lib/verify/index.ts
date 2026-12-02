@@ -54,3 +54,15 @@ export async function loadBranchVerifySettings(db: SupabaseClient, slug: string)
     whatsappNumber: waNumber(get('whatsapp_number') || branch.phone || ''),
   }
 }
+
+/**
+ * True when the branch has turned checkout verification off (branch_settings.skip_verification = '1').
+ * Off by default: a branch without the row keeps today's behaviour. Only the website checkout is affected;
+ * WhatsApp link tokens, dine-in and the profile login are unchanged.
+ */
+export async function verificationSkipped(db: SupabaseClient, slug: string): Promise<boolean> {
+  const { data: branch } = await db.from('branches').select('id').eq('slug', slug).maybeSingle()
+  if (!branch) return false
+  const { data } = await db.from('branch_settings').select('value').eq('branch_id', branch.id).eq('key', 'skip_verification').maybeSingle()
+  return String(data?.value ?? '').trim() === '1'
+}

@@ -4,7 +4,7 @@ import { getCustomerPhone } from '@/lib/customer/session'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { isSecondaryBranch } from '@/lib/supabase/project'
 import { normalizePhone } from '@/lib/utils'
-import { branchSlugOf, loadBranchVerifySettings, messageVerificationInstalled, verificationEnabled } from '@/lib/verify'
+import { branchSlugOf, loadBranchVerifySettings, messageVerificationInstalled, verificationEnabled, verificationSkipped } from '@/lib/verify'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 20
@@ -25,7 +25,7 @@ export async function GET(req: NextRequest) {
   try {
     const slug = branchSlugOf(req.nextUrl.searchParams.get('branch'))
     const db = createAdminClient(slug)
-    if (!(await verificationEnabled(db))) return NextResponse.json({ enabled: false }, { headers: { 'Cache-Control': 'no-store' } })
+    if (!(await verificationEnabled(db)) || await verificationSkipped(db, slug)) return NextResponse.json({ enabled: false }, { headers: { 'Cache-Control': 'no-store' } })
     const cfg = await loadBranchVerifySettings(db, slug)
     const message = !!cfg?.verifyByMessage && !!cfg?.whatsappNumber && (await messageVerificationInstalled(db))
     // 'only' hides the OTP completely (the branch's Send OTP link stays configured for later).
