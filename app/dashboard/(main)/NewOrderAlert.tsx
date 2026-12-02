@@ -19,8 +19,10 @@ export default function NewOrderAlert({ onNew, sirenBeat }: { onNew: (o: DOrder)
   const onNewRef = useRef(onNew)
   onNewRef.current = onNew
 
+  const inflight = useRef(false)
   const poll = useCallback(async () => {
-    if (document.hidden) return
+    if (document.hidden || inflight.current) return
+    inflight.current = true
     try {
       const { orders } = await api.get<{ orders: DOrder[] }>('orders', { pending: 1 })
       const pending = orders.filter((o) => o.status === 'pending').sort((a, b) => a.created_at.localeCompare(b.created_at))
@@ -34,7 +36,7 @@ export default function NewOrderAlert({ onNew, sirenBeat }: { onNew: (o: DOrder)
       lastIds.current = ids
       setQueue(pending)
       if (arrived || changed) window.dispatchEvent(new Event('fk-orders-changed'))
-    } catch { /* next poll retries */ }
+    } catch { /* next poll retries */ } finally { inflight.current = false }
   }, [api])
 
   useEffect(() => {
@@ -43,7 +45,8 @@ export default function NewOrderAlert({ onNew, sirenBeat }: { onNew: (o: DOrder)
     const r = () => void poll()
     window.addEventListener('fk-refresh', r)
     window.addEventListener('fk-orders-changed', r)
-    return () => { window.clearInterval(t); window.removeEventListener('fk-refresh', r); window.removeEventListener('fk-orders-changed', r) }
+    document.addEventListener('visibilitychange', r)
+    return () => { window.clearInterval(t); window.removeEventListener('fk-refresh', r); window.removeEventListener('fk-orders-changed', r); document.removeEventListener('visibilitychange', r) }
   }, [poll, busy, queue.length])
 
   const current = queue[0]

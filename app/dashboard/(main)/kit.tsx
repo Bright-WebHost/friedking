@@ -25,7 +25,9 @@ export function makeApi(slug: string, onRead?: () => void) {
     get: async <T = any>(domain: string, params?: Record<string, string | number | null | undefined>): Promise<T> => {
       const q = new URLSearchParams()
       for (const [k, v] of Object.entries(params ?? {})) if (v !== null && v !== undefined && v !== '') q.set(k, String(v))
-      const data = await readBody(await fetch(`${base}/${domain}${q.size ? `?${q}` : ''}`, { cache: 'no-store' }))
+      // A request that hangs must not pile up behind the next poll: give up after 20 s so the next one can start clean.
+      const data = await readBody(await fetch(`${base}/${domain}${q.size ? `?${q}` : ''}`, { cache: 'no-store', signal: AbortSignal.timeout(20000) })
+        .catch((e) => { throw e instanceof DOMException && (e.name === 'TimeoutError' || e.name === 'AbortError') ? new ApiError('The server is slow to respond. Retrying…') : e }))
       onRead?.()
       return data
     },
@@ -380,12 +382,27 @@ export function usePoll(fn: () => unknown, ms = 10000) {
   const { busy } = useDash()
   const ref = useRef(fn)
   ref.current = fn
+  const inflight = useRef(false)
   useEffect(() => {
-    const t = window.setInterval(() => { if (!document.hidden && busy.current === 0) void ref.current() }, ms)
-    const now = () => void ref.current()
+    // Never start a refresh while the previous one is still running (slow server -> requests stacked up and froze the page).
+    const run = async () => {
+      if (inflight.current) return
+      inflight.current = true
+      try { await ref.current() } finally { inflight.current = false }
+    }
+    const t = window.setInterval(() => { if (!document.hidden && busy.current === 0) void run() }, ms)
+    const now = () => void run()
+    // Coming back to the tab (or the network) refreshes straight away instead of waiting for the next tick.
+    const wake = () => { if (!document.hidden) void run() }
     window.addEventListener('fk-refresh', now)
     window.addEventListener('fk-orders-changed', now)
-    return () => { window.clearInterval(t); window.removeEventListener('fk-refresh', now); window.removeEventListener('fk-orders-changed', now) }
+    document.addEventListener('visibilitychange', wake)
+    window.addEventListener('online', wake)
+    return () => {
+      window.clearInterval(t)
+      window.removeEventListener('fk-refresh', now); window.removeEventListener('fk-orders-changed', now)
+      document.removeEventListener('visibilitychange', wake); window.removeEventListener('online', wake)
+    }
   }, [busy, ms])
 }
 
