@@ -1,11 +1,12 @@
 'use client'
 
+import { Eye, EyeOff } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import type { DOrder } from '@/lib/dashboard/types'
 import { buildOrderCards, type BoardOrder } from '@/lib/dashboard/orderCards'
 import { isBoss } from '@/lib/dashboard/access'
 import {
-  customerName, ist, Loading, phoneShort, RangeChips, rangeBounds, rs, Slide, statusLabel, useDash, useIsMobile, useLoad, usePoll, useTick, type Range,
+  customerName, ist, Loading, phoneShort, RangeChips, rangeBounds, rs, Slide, statusLabel, useDash, useHideSales, useIsMobile, useLoad, usePoll, useTick, type Range,
 } from '../kit'
 import { Age, canEdit, LineItems, SourceTag, StaffTag, TypeTag, useOrderActions } from './orderParts'
 import { TableRail, useFloor } from './Tables'
@@ -20,6 +21,7 @@ export default function Orders() {
   const [flash] = useState<string | null>(null)
   const mobile = useIsMobile()
   useTick()
+  const sales = useHideSales()
 
   const { data, error, loading, reload } = useLoad(async () => {
     const b = rangeBounds(range)
@@ -61,19 +63,23 @@ export default function Orders() {
     <div className="ministats floorstats">
       <div className="mstat c-blue"><span>Tables</span><b>{fd ? `${fd.sessions.length}/${fd.tables.length}` : '–'}</b></div>
       <div className="mstat c-purple"><span>Food ready</span><b>{fd ? fd.tables.filter((t) => floor.stateOf(floor.sessionOf(t)) === 'ready').length : 0}</b></div>
-      <div className="mstat c-green"><span>Open tabs</span><b>{rs(openTabs)}</b></div>
-      <div className="mstat c-red"><span>Revenue</span><b>{rs(revenue)}</b></div>
+      <div className="mstat c-green"><span>Open tabs</span><b>{sales.money(openTabs)}</b></div>
+      <div className="mstat c-red"><span>Revenue</span><b>{sales.money(revenue)}</b>
+        <button type="button" className="sales-eye" onClick={sales.toggle} aria-pressed={sales.hidden} aria-label={sales.hidden ? 'Show sales numbers' : 'Hide sales numbers'} title={sales.hidden ? 'Show sales numbers' : 'Hide sales numbers'}>
+          {sales.hidden ? <EyeOff size={16} /> : <Eye size={16} />}
+        </button>
+      </div>
       <div className="mstat c-blue"><span>Orders</span><b>{valid.length}</b></div>
       <div className="mstat c-amber"><span>Awaiting</span><b>{valid.filter((o) => o.status === 'pending').length}</b></div>
       <div className="mstat c-purple"><span>Kitchen</span><b>{valid.filter((o) => ['preparing', 'confirmed'].includes(o.status)).length}</b></div>
-      <div className="mstat c-amber"><span>Cash due</span><b>{rs(cashDue)}</b></div>
+      <div className="mstat c-amber"><span>Cash due</span><b>{sales.money(cashDue)}</b></div>
     </div>
   )
 
   if (mobile) {
     return (
       <>
-        <MobileOrders orders={boardOrders} act={act} revenue={revenue} range={range} setRange={setRange} openTable={openTable} floor={floor} />
+        <MobileOrders orders={boardOrders} act={act} revenue={revenue} sales={sales} range={range} setRange={setRange} openTable={openTable} floor={floor} />
         {floor.popup(act)}{floor.modal}{act.modal}
       </>
     )
@@ -230,11 +236,12 @@ function MobileOrderProgress({ order }: { order: BoardOrder }) {
 
 /** Phone layout: Rasoi-style organized mobile orders board with summary, 2x2 status grid, progress tracker, and clean actions. */
 function MobileOrders({
-  orders, act, revenue, range, setRange, openTable, floor,
+  orders, act, revenue, sales, range, setRange, openTable, floor,
 }: {
   orders: BoardOrder[]
   act: Act
   revenue: number
+  sales: ReturnType<typeof useHideSales>
   range: Range
   setRange: (r: Range) => void
   openTable: (o: BoardOrder) => void
@@ -323,7 +330,10 @@ function MobileOrders({
       <div className="movrow">
         <div className="mostat rev">
           <span>Revenue</span>
-          <b>{rs(revenue)}</b>
+          <b>{sales.money(revenue)}</b>
+          <button type="button" className="sales-eye" onClick={sales.toggle} aria-pressed={sales.hidden} aria-label={sales.hidden ? 'Show sales numbers' : 'Hide sales numbers'}>
+            {sales.hidden ? <EyeOff size={18} /> : <Eye size={18} />}
+          </button>
         </div>
         <div className="mostat">
           <span>Total orders</span>

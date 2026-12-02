@@ -76,6 +76,21 @@ export type { DMeta }
 const INR = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 })
 /** Always whole rupees, no paisa (e.g. "₹423", "₹240") */
 export const rs = (paise: number | null | undefined) => `₹${INR.format(Math.round(Number(paise || 0) / 100))}`
+/**
+ * "Hide sales" eye: blanks the money totals on the Tables & Orders page (revenue, open tabs, cash due) so a customer
+ * or visitor looking at the screen cannot read them. Remembered on this device only; order amounts on cards stay visible.
+ */
+export function useHideSales() {
+  const [hidden, setHidden] = useState(false)
+  useEffect(() => { try { setHidden(localStorage.getItem('fk_hide_sales') === '1') } catch { /* storage blocked */ } }, [])
+  const toggle = useCallback(() => {
+    setHidden((h) => {
+      try { localStorage.setItem('fk_hide_sales', h ? '0' : '1') } catch { /* storage blocked */ }
+      return !h
+    })
+  }, [])
+  return { hidden, toggle, money: (paise: number | null | undefined) => (hidden ? '₹ ••••' : rs(paise)) }
+}
 export const pct = (n: number) => `${n >= 0 ? '' : '−'}${Math.abs(n || 0).toFixed(1)}%`
 const istFmt = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
 export const ist = (t: string | number | Date | null | undefined) => (t ? istFmt.format(new Date(t)) : '—')
