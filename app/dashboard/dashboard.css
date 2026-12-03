@@ -1154,3 +1154,11 @@
 .fkd .qbanner > div { display: flex; justify-content: space-between; gap: 10px; color: #7a4b00; }
 .fkd .qbanner button { color: var(--red); font-weight: 800; }
 .fkd .qbanner .qgo { align-self: flex-start; background: var(--red); color: #fff; padding: 6px 14px; border-radius: 8px; }
+
+/* POS: keep the category list and the order + Zomato/Swiggy column pinned while the dishes scroll.
+   overflow-x:hidden on main made main its own scroll area, so sticky never stuck to the window. clip hides overflow without that. */
+.fkd .shell.poswide main { overflow-x: clip; }
+@media (min-width: 1101px) {
+  .fkd .shell.poswide .catrail { position: sticky; }
+  .fkd .shell.poswide .posside { position: sticky; }
+}

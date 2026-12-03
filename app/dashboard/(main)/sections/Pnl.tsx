@@ -37,7 +37,7 @@ export default function Pnl() {
   const summary = (bb: B) => {
     const ord = data.orders.filter((o) => o.status !== 'cancelled' && inBounds(o.created_at, bb))
     // Zomato / Swiggy amounts typed at the POS (no dish list, so they carry no ingredient cost here).
-    const plat = data.sales.filter((x) => inBounds(`${x.sale_date}T12:00:00+05:30`, bb))
+    const plat = data.sales.filter((x) => inBounds(`${x.sale_date}T00:00:00+05:30`, bb))
     const zomato = plat.filter((x) => x.platform === 'zomato').reduce((s, x) => s + x.amount_paise, 0)
     const swiggy = plat.filter((x) => x.platform === 'swiggy').reduce((s, x) => s + x.amount_paise, 0)
     const revenue = ord.reduce((s, o) => s + o.total_paise, 0) + zomato + swiggy
@@ -46,7 +46,7 @@ export default function Pnl() {
       const c = (l.menu_item_id ? costById.get(l.menu_item_id) : undefined) ?? costByName.get(l.name_snapshot.trim().toLowerCase())
       if (c != null) { cogs += c * l.quantity; matched += l.quantity } else excluded += l.quantity
     }
-    const exp = data.expenses.filter((e) => inBounds(`${e.expense_date}T12:00:00+05:30`, bb))
+    const exp = data.expenses.filter((e) => inBounds(`${e.expense_date}T00:00:00+05:30`, bb))
     const expenses = exp.reduce((s, e) => s + e.amount_paise, 0)
     return { revenue, zomato, swiggy, cogs, matched, excluded, expenses, gross: revenue - cogs, net: revenue - cogs - expenses, exp }
   }

@@ -31,7 +31,7 @@ export default function Analytics() {
   const cancelled = rows.filter((o) => o.status === 'cancelled')
   const orderRevenue = live.reduce((s, o) => s + o.total_paise, 0)
   // Zomato / Swiggy amounts typed at the POS count as revenue for their day.
-  const platformSales = data.sales.filter((x) => inBounds(`${x.sale_date}T12:00:00+05:30`, b))
+  const platformSales = data.sales.filter((x) => inBounds(`${x.sale_date}T00:00:00+05:30`, b))
   const platformTotal = (p: string) => platformSales.filter((x) => x.platform === p).reduce((s, x) => s + x.amount_paise, 0)
   const platformCount = (p: string) => platformSales.filter((x) => x.platform === p).length
   const revenue = orderRevenue + platformSales.reduce((s, x) => s + x.amount_paise, 0)
