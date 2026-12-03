@@ -4,7 +4,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { calcTotals } from '@/lib/utils'
 import { isBoss } from '@/lib/dashboard/access'
 import type { DCategory, DCustomer, DMenuItem, DOrder, DProgram, DSession, DTable } from '@/lib/dashboard/types'
-import { ist, Img, Loading, openPrintWindow, phoneShort, printReceipt, rs, todayIST, useDash, useLoad, usePoll } from '../kit'
+import { esc, ist, Img, Loading, openPrintWindow, printHtml, phoneShort, printReceipt, rs, todayIST, useDash, useLoad, usePoll } from '../kit'
 import { isNetworkTrouble, usePosQueue } from '../posQueue'
 
 const PER_CAT = 8
@@ -30,9 +30,9 @@ export default function POS() {
   const [cat, setCat] = useState('All')
   const [q, setQ] = useState('')
   const [cart, setCart] = useState<Record<string, number>>({})
-  // Dine-in is the default on a computer; phones keep takeaway because tables are run from the Tables page there.
-  const [type, setType] = useState<OType>((init.current?.orderType as OType) ?? (typeof window !== 'undefined' && window.innerWidth <= 640 ? 'pickup' : 'dine-in'))
-  const [pay, setPay] = useState<'' | 'cash' | 'upi'>('')
+  // Takeaway and Cash are the defaults. Dine-in has no default payment (the tab is normally paid when the table closes).
+  const [type, setType] = useState<OType>((init.current?.orderType as OType) ?? 'pickup')
+  const [pay, setPay] = useState<'' | 'cash' | 'upi'>((init.current?.orderType as OType) === 'dine-in' ? '' : 'cash')
   const [phone, setPhone] = useState(String(init.current?.phone ?? ''))
   const [name, setName] = useState(String(init.current?.name ?? ''))
   const [address, setAddress] = useState('')
@@ -137,7 +137,7 @@ export default function POS() {
     }
     // One key per order: if the first attempt reached the server but the answer was lost, the retry returns the same order.
     const key = crypto.randomUUID()
-    const resetForm = () => { clear(); setPay(''); setCartOpen(false); setPhone(''); setName(''); setAddress(''); setPincode(''); setTable('') }
+    const resetForm = () => { clear(); setPay(type === 'dine-in' ? '' : 'cash'); setCartOpen(false); setPhone(''); setName(''); setAddress(''); setPincode(''); setTable('') }
     try {
       const r = await api.post<{ orderId: string; orderNumber: number; totalPaise: number }>('pos', 'create', { ...payload, idempotencyKey: key }, { timeoutMs: 20000 })
       toast(`#${r.orderNumber} sent to the kitchen`)
@@ -159,7 +159,13 @@ export default function POS() {
         })()
       }
     } catch (e) {
-      printWindow?.close()
+      if (isNetworkTrouble(e) && printWindow) {
+        // No connection: print a slip from what is on the screen so the counter can still hand over a bill. The real bill number comes when the order is sent.
+        const rows = lines.map((l) => `<tr><td>${esc(l.item.name)}</td><td style="text-align:center">${l.qty}</td><td style="text-align:right">${rs(l.item.price_paise * l.qty)}</td></tr>`).join('')
+        printHtml('Offline slip', `<div style="font-family:system-ui,sans-serif;width:280px;margin:0 auto;font-size:13px"><h2 style="text-align:center;margin:4px 0">${esc(branch.name)}</h2>
+          <p style="text-align:center;margin:2px 0"><b>OFFLINE SLIP</b><br>Bill number is given when the order is sent</p><p style="margin:6px 0">${ist(new Date().toISOString())} · ${type === 'pickup' ? 'Takeaway' : type === 'delivery' ? 'Delivery' : `Table ${esc(table)}`} · ${pay === 'upi' ? 'UPI' : pay === 'cash' ? 'Cash' : 'Pay later'}</p>
+          <table style="width:100%;border-collapse:collapse">${rows}</table><hr><p style="text-align:right;margin:4px 0"><b>Total ${rs(finalTotal)}</b> (incl. GST)</p></div>`, printWindow)
+      } else printWindow?.close()
       if (isNetworkTrouble(e)) {
         queue.enqueue({ key, payload, label: `${type === 'pickup' ? 'Takeaway' : type === 'delivery' ? 'Delivery' : `Table ${table}`} · ${rs(finalTotal)}`, createdAt: Date.now() })
         resetForm()
@@ -232,9 +238,9 @@ export default function POS() {
         <div style={{ padding: '14px 16px 16px', borderBottom: '1px solid var(--line)' }}>
           {/* Phones hide Dine-in (tables are run from the Tables page); it stays when a table round was started there. */}
           <div className={`seg3 ${type === 'dine-in' ? '' : 'nodine-phone'}`}>
-            <button aria-pressed={type === 'pickup'} onClick={() => setType('pickup')}><span>🏪</span>Takeaway</button>
-            <button aria-pressed={type === 'delivery'} onClick={() => setType('delivery')}><span>🛵</span>Delivery</button>
-            <button className="dinebtn" aria-pressed={type === 'dine-in'} onClick={() => setType('dine-in')}><span>🍽️</span>Dine-in</button>
+            <button aria-pressed={type === 'pickup'} onClick={() => { setType('pickup'); setPay((p) => p || 'cash') }}><span>🏪</span>Takeaway</button>
+            <button aria-pressed={type === 'delivery'} onClick={() => { setType('delivery'); setPay((p) => p || 'cash') }}><span>🛵</span>Delivery</button>
+            <button className="dinebtn" aria-pressed={type === 'dine-in'} onClick={() => { setType('dine-in'); setPay('') }}><span>🍽️</span>Dine-in</button>
           </div>
           {openTab && <div className="tabbanner"><b>Table {openTab.t?.table_number} · Round {openTab.round}</b>
             <span>Already on tab: {rs(openTab.already)}{count ? ` + this round ${rs(finalTotal)} = new total ${rs(openTab.already + finalTotal)}` : ''}</span></div>}

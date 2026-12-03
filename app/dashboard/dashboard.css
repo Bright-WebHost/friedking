@@ -1162,3 +1162,14 @@
   .fkd .shell.poswide .catrail { position: sticky; }
   .fkd .shell.poswide .posside { position: sticky; }
 }
+
+/* Bigger shortcut buttons (POS <-> Tables & Orders) and a slightly bigger Zomato / Swiggy box */
+.fkd .hdrlink { padding: 11px 22px; font-size: 16px; border-radius: 10px; }
+@media (min-width: 1101px) { .fkd .shell.poswide .hdrlink { padding: 8px 20px; font-size: 15.5px; } }
+@media (max-width: 860px) { .fkd .hdrlink { padding: 8px 14px; font-size: 14px; } }
+.fkd .aggbox { padding: 10px 12px; border-radius: 14px; }
+.fkd .aggh { margin-bottom: 8px; } .fkd .aggh > b { font-size: 13.5px; } .fkd .aggh > span { font-size: 12.5px; } .fkd .aggh > button { font-size: 12.5px; }
+.fkd .aggrow { gap: 7px; }
+.fkd .aggrow .f2 { padding: 10px 10px; font-size: 14.5px; }
+.fkd .aggrow .payseg button { padding: 10px 11px; font-size: 13px; }
+.fkd .aggrow .btn { padding: 10px 16px; font-size: 14px; }
