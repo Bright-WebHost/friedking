@@ -2,6 +2,8 @@
 
 import { useState } from 'react'
 import type { DCustomer, DOrder } from '@/lib/dashboard/types'
+
+interface AggSale { id: string; platform: 'zomato' | 'swiggy'; amount_paise: number; sale_date: string }
 import { dayKeyIST, downloadCsv, Empty, esc, inBounds, ist, Loading, Modal, phoneShort, printHtml, RangeChips, rangeBounds, rs, todayIST, typeLabel, useDash, useIsMobile, useLoad, type Range } from '../kit'
 
 const TYPES: Array<[string, string, string]> = [['dine-in', 'Dine-in', '#5b3fbf'], ['delivery', 'Delivery', '#ec1c23'], ['pickup', 'Takeaway', '#f5a623']]
@@ -14,8 +16,12 @@ export default function Analytics() {
   const [modal, setModal] = useState<React.ReactNode>(null)
   const mobile = useIsMobile()
   const { data, error, reload } = useLoad(async () => {
-    const [o, c] = await Promise.all([api.get<{ orders: DOrder[] }>('orders', { limit: 2000 }), api.get<{ customers: DCustomer[] }>('contacts', { view: 'ordered' })])
-    return { orders: o.orders, customers: c.customers }
+    const [o, c, a] = await Promise.all([
+      api.get<{ orders: DOrder[] }>('orders', { limit: 2000 }),
+      api.get<{ customers: DCustomer[] }>('contacts', { view: 'ordered' }),
+      api.get<{ sales: AggSale[] }>('aggregators').catch(() => ({ sales: [] as AggSale[] })),
+    ])
+    return { orders: o.orders, customers: c.customers, sales: a.sales }
   }, [api])
   if (!data) return <Loading error={error} onRetry={reload} />
 
@@ -23,8 +29,13 @@ export default function Analytics() {
   const rows = data.orders.filter((o) => inBounds(o.created_at, b))
   const live = rows.filter((o) => o.status !== 'cancelled')
   const cancelled = rows.filter((o) => o.status === 'cancelled')
-  const revenue = live.reduce((s, o) => s + o.total_paise, 0)
-  const avg = live.length ? Math.round(revenue / live.length) : 0
+  const orderRevenue = live.reduce((s, o) => s + o.total_paise, 0)
+  // Zomato / Swiggy amounts typed at the POS count as revenue for their day.
+  const platformSales = data.sales.filter((x) => inBounds(`${x.sale_date}T12:00:00+05:30`, b))
+  const platformTotal = (p: string) => platformSales.filter((x) => x.platform === p).reduce((s, x) => s + x.amount_paise, 0)
+  const platformCount = (p: string) => platformSales.filter((x) => x.platform === p).length
+  const revenue = orderRevenue + platformSales.reduce((s, x) => s + x.amount_paise, 0)
+  const avg = live.length ? Math.round(orderRevenue / live.length) : 0
   const days = new Set(live.map((o) => dayKeyIST(o.created_at))).size
 
   // Top items
@@ -35,6 +46,7 @@ export default function Analytics() {
   // Sales by day
   const byDay = new Map<string, number>()
   for (const o of live) byDay.set(dayKeyIST(o.created_at), (byDay.get(dayKeyIST(o.created_at)) ?? 0) + o.total_paise)
+  for (const x of platformSales) byDay.set(x.sale_date, (byDay.get(x.sale_date) ?? 0) + x.amount_paise)
   const dayKeys = [...byDay.keys()].sort().slice(-10)
   const maxDay = Math.max(1, ...dayKeys.map((k) => byDay.get(k)!))
   let trend: React.ReactNode = null
@@ -94,11 +106,13 @@ export default function Analytics() {
   return (
     <section>
       <div className="filterrow" style={{ marginBottom: 0 }}><div style={{ flex: 1 }}><RangeChips range={range} setRange={setRange} custom from={custom.from} to={custom.to} setCustom={(from, to) => setCustom({ from, to })} /></div>
-        <button className="btn sm ghost" style={{ marginBottom: 16 }} onClick={() => setModal(<ShiftClose orders={data.orders} onClose={() => setModal(null)} />)}>📋 Shift Close Report</button></div>
+        <button className="btn sm ghost" style={{ marginBottom: 16 }} onClick={() => setModal(<ShiftClose orders={data.orders} sales={data.sales} onClose={() => setModal(null)} />)}>📋 Shift Close Report</button></div>
       <div className="ov-card"><h4>Overview</h4><div className="ov-pills">
         <div className="ovpill teal"><b>{rs(revenue)}</b><span>Revenue</span></div>
         <div className="ovpill blue"><b>{live.length}</b><span>Orders</span></div>
         <div className="ovpill orange"><b>{rs(avg)}</b><span>Avg Order</span></div>
+        <div className="ovpill zomato"><b>{rs(platformTotal('zomato'))}</b><span>Zomato · {platformCount('zomato')} order{platformCount('zomato') === 1 ? '' : 's'}</span></div>
+        <div className="ovpill swiggy"><b>{rs(platformTotal('swiggy'))}</b><span>Swiggy · {platformCount('swiggy')} order{platformCount('swiggy') === 1 ? '' : 's'}</span></div>
       </div></div>
       <div className="agrid">
         <div className="anacard"><h4>Order Types</h4>{pie}</div>
@@ -157,13 +171,26 @@ export default function Analytics() {
   )
 }
 
-function ShiftClose({ orders, onClose }: { orders: DOrder[]; onClose: () => void }) {
+function ShiftClose({ orders, sales, onClose }: { orders: DOrder[]; sales: AggSale[]; onClose: () => void }) {
   const { branch } = useDash()
   const [day, setDay] = useState(todayIST())
   const go = () => {
     const rows = orders.filter((o) => dayKeyIST(o.created_at) === day)
     const live = rows.filter((o) => o.status !== 'cancelled')
     const revenue = live.reduce((s, o) => s + o.total_paise, 0)
+    // Paid orders split by how they were paid; Zomato / Swiggy amounts typed at the POS for this day.
+    const paid = live.filter((o) => o.cash_collected)
+    const paidSum = (rows: DOrder[]) => rows.reduce((s, o) => s + (o.cash_amount_paise ?? o.total_paise), 0)
+    const cashPaid = paidSum(paid.filter((o) => o.payment_method !== 'upi'))
+    const upiPaid = paidSum(paid.filter((o) => o.payment_method === 'upi'))
+    const daySales = sales.filter((x) => x.sale_date === day)
+    const appTotal = (p: string) => daySales.filter((x) => x.platform === p).reduce((s, x) => s + x.amount_paise, 0)
+    const appCount = (p: string) => daySales.filter((x) => x.platform === p).length
+    const appsBlock = daySales.length
+      ? `<hr><b>Delivery apps</b><div class="r"><span>Zomato (${appCount('zomato')})</span><span>${rs(appTotal('zomato'))}</span></div>
+      <div class="r"><span>Swiggy (${appCount('swiggy')})</span><span>${rs(appTotal('swiggy'))}</span></div>
+      <div class="r t"><span>Total incl. apps</span><span>${rs(revenue + appTotal('zomato') + appTotal('swiggy'))}</span></div>`
+      : ''
     const staff = new Set(live.flatMap((o) => [o.taken_by, o.accepted_by].filter((x): x is string => !!x)))
     const agg = new Map<string, number>()
     for (const o of live) for (const l of o.items) agg.set(l.name_snapshot, (agg.get(l.name_snapshot) ?? 0) + l.quantity)
@@ -173,8 +200,9 @@ function ShiftClose({ orders, onClose }: { orders: DOrder[]; onClose: () => void
       <div class="r t"><span>Revenue</span><span>${rs(revenue)}</span></div><div class="r"><span>Orders</span><span>${live.length}</span></div>
       <div class="r"><span>Avg Order</span><span>${rs(live.length ? revenue / live.length : 0)}</span></div><div class="r"><span>Cancelled / Declined</span><span>${rows.length - live.length}</span></div>
       <hr><b>By Channel</b><table><tr><th>Channel</th><th>Orders</th><th>Revenue</th></tr>${TYPES.map(([k, l]) => { const r = live.filter((o) => o.order_type === k); return `<tr><td>${l}</td><td>${r.length}</td><td>${rs(r.reduce((s, o) => s + o.total_paise, 0))}</td></tr>` }).join('')}</table>
-      <hr><b>Cash</b><div class="r"><span>Collected</span><span>${rs(live.filter((o) => o.cash_collected).reduce((s, o) => s + (o.cash_amount_paise ?? o.total_paise), 0))}</span></div>
-      <div class="r"><span>Pending</span><span>${rs(live.filter((o) => !o.cash_collected).reduce((s, o) => s + o.total_paise, 0))}</span></div>
+      <hr><b>Payments</b><div class="r"><span>Cash collected</span><span>${rs(cashPaid)}</span></div>
+      <div class="r"><span>UPI received</span><span>${rs(upiPaid)}</span></div>
+      <div class="r"><span>Still to collect</span><span>${rs(live.filter((o) => !o.cash_collected).reduce((s, o) => s + o.total_paise, 0))}</span></div>${appsBlock}
       <hr><b>Staff on duty</b><div>${staff.size ? [...staff].map(esc).join(', ') : '—'}</div>
       <hr><b>Top items</b><table><tr><th>Item</th><th>Qty</th></tr>${top.length ? top.map(([n, q]) => `<tr><td>${esc(n)}</td><td>${q}</td></tr>`).join('') : '<tr><td colspan="2">No orders</td></tr>'}</table>
       <hr><div class="c">Generated ${ist(Date.now())}</div>`)

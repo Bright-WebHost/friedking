@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import type { DOrder, DSession, DTable } from '@/lib/dashboard/types'
 import { ist, minsSince, Modal, phoneShort, printReceipt, printTableQR, rs, statusLabel, useDash, useLoad, usePoll } from '../kit'
-import { canEdit, LineItems, SourceTag, StaffTag, type useOrderActions } from './orderParts'
+import { canEdit, LineItems, PayTag, SourceTag, StaffTag, type useOrderActions } from './orderParts'
 
 /** Table state. "new" = a round is waiting for staff to accept it (website orders). */
 export type TableState = 'free' | 'busy' | 'new' | 'ready' | 'pay'
@@ -31,6 +31,8 @@ export function useFloor() {
   const sessionOf = (t: DTable) => data?.sessions.find((s) => s.table_id === t.id)
   const roundsOf = (s: DSession) => (data?.orders ?? []).filter((o) => o.table_session_id === s.id && o.status !== 'cancelled').sort((a, b) => a.created_at.localeCompare(b.created_at))
   const totalOf = (s: DSession) => roundsOf(s).reduce((sum, o) => sum + o.total_paise, 0)
+  /** Rounds already paid at the POS (Cash or UPI) when they were ordered. */
+  const paidOf = (s: DSession) => roundsOf(s).filter((o) => o.cash_collected).reduce((sum, o) => sum + (o.cash_amount_paise ?? o.total_paise), 0)
   const stateOf = (s: DSession | undefined): TableState => {
     if (!s) return 'free'
     const r = roundsOf(s)
@@ -44,7 +46,7 @@ export function useFloor() {
 
   const startRound = (t: DTable, s?: DSession) => { setOpenId(null); go('pos', { orderType: 'dine-in', table: t.table_number, phone: s?.phone ? phoneShort(s.phone) : '', name: s?.customer_name ?? '' }) }
 
-  const closeTab = (t: DTable, s: DSession) => setModal(<CloseTab t={t} s={s} total={totalOf(s)} onClose={close} onDone={async (amount, phone, inv, print) => {
+  const closeTab = (t: DTable, s: DSession) => setModal(<CloseTab t={t} s={s} total={totalOf(s)} paid={paidOf(s)} onClose={close} onDone={async (amount, phone, inv, print) => {
     try {
       await api.post('tables', 'close', { sessionId: s.id, amountPaise: amount, phone, sendInvoice: inv })
       toast(`Table ${t.table_number} closed · ${rs(amount)}`)
@@ -117,7 +119,7 @@ export function useFloor() {
                 {rounds.length ? rounds.map((o, i) => (
                   <div className="rnd" key={o.id}>
                     <div className="rh"><span>Round {i + 1} · {statusLabel(o)}</span><span>{rs(o.total_paise)}</span></div>
-                    <div className="tags" style={{ marginTop: 4, marginBottom: 4 }}><SourceTag o={o} /><StaffTag o={o} /></div>
+                    <div className="tags" style={{ marginTop: 4, marginBottom: 4 }}><SourceTag o={o} /><StaffTag o={o} /><PayTag o={o} /></div>
                     <LineItems o={o} />
                     <div className="mini">
                       {o.status === 'pending' && <button className="go" onClick={async () => {
@@ -139,7 +141,7 @@ export function useFloor() {
             <div className="tacts" style={{ padding: '14px 0 0', borderTop: 0 }}>
               {s ? <>
                 {rounds.length > 0 && rounds.every((o) => ['ready', 'delivered'].includes(o.status)) && <button className="go" onClick={() => void act.markDone(rounds[0])}>Close table &amp; mark done</button>}
-                <button className="pay" onClick={() => closeTab(t, s)}>💵 Close &amp; pay · {rs(totalOf(s))}</button>
+                <button className="pay" onClick={() => closeTab(t, s)}>💵 Close &amp; pay · {rs(Math.max(0, totalOf(s) - paidOf(s)))}</button>
                 <button onClick={() => startRound(t, s)}>+ Round</button>
                 <button onClick={() => move(t, s)}>Move</button>
                 <button onClick={() => merge(t, s)}>Merge</button>
@@ -155,10 +157,10 @@ export function useFloor() {
       </div>
     )
   }
-  return { data, error, reload, sessionOf, roundsOf, totalOf, stateOf, sorted, openId, setOpenId, addTable, popup, modal }
+  return { data, error, reload, sessionOf, roundsOf, totalOf, paidOf, stateOf, sorted, openId, setOpenId, addTable, popup, modal }
 }
 
-function CloseTab({ t, s, total, onClose, onDone }: { t: DTable; s: DSession; total: number; onClose: () => void; onDone: (amountPaise: number, phone: string, invoice: boolean, print: boolean) => Promise<void> }) {
+function CloseTab({ t, s, total, paid, onClose, onDone }: { t: DTable; s: DSession; total: number; paid: number; onClose: () => void; onDone: (amountPaise: number, phone: string, invoice: boolean, print: boolean) => Promise<void> }) {
   const [amount, setAmount] = useState((total / 100).toFixed(2).replace(/\.00$/, ''))
   const [phone, setPhone] = useState(phoneShort(s.phone))
   const [inv, setInv] = useState(true)
@@ -168,7 +170,9 @@ function CloseTab({ t, s, total, onClose, onDone }: { t: DTable; s: DSession; to
     <Modal onClose={onClose}>
       <h3>Close table {t.table_number}</h3>
       <div className="ctot"><span>Total</span><span>{rs(total)}</span></div>
-      <label className="lbl">Amount received (₹)</label>
+      {paid > 0 && <div className="ctot" style={{ fontSize: 14 }}><span>Already paid when ordered</span><span>− {rs(paid)}</span></div>}
+      {paid > 0 && <div className="ctot"><span>Still to collect</span><span>{rs(Math.max(0, total - paid))}</span></div>}
+      <label className="lbl">{paid > 0 ? 'Bill total (₹), including what was already paid' : 'Amount received (₹)'}</label>
       <input className="f2" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
       <label className="lbl">WhatsApp number for the invoice</label>
       <input className="f2" inputMode="numeric" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="10-digit number" />

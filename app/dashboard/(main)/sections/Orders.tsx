@@ -8,7 +8,7 @@ import { isBoss } from '@/lib/dashboard/access'
 import {
   customerName, ist, Loading, phoneShort, RangeChips, rangeBounds, rs, Slide, statusLabel, useDash, useHideSales, useIsMobile, useLoad, usePoll, useTick, type Range,
 } from '../kit'
-import { Age, canEdit, LineItems, SourceTag, StaffTag, TypeTag, useOrderActions } from './orderParts'
+import { Age, canEdit, LineItems, PayTag, SourceTag, StaffTag, TypeTag, useOrderActions } from './orderParts'
 import { TableRail, useFloor } from './Tables'
 import TableOrderCard from './TableOrderCard'
 
@@ -103,7 +103,7 @@ export default function Orders() {
         <div className="orow">
           <div>
             <div className="onum">#{o.order_number}</div>
-            <div className="osub">{o.order_type === 'dine-in' ? `Table ${o.table_number ?? '?'}${o.customer?.name ? ` · ${o.customer.name}` : ''}` : `${customerName(o)} · ${phoneShort(o.customer?.phone)}`}</div>
+            <div className="osub">{o.order_type === 'dine-in' ? `Table ${o.table_number ?? '?'}${o.customer?.name ? ` · ${o.customer.name}` : ''}` : `${customerName(o)}${o.customer?.phone ? ` · ${phoneShort(o.customer.phone)}` : ''}`}</div>
             <div className="osub">{ist(o.created_at)}</div>
           </div>
           <div className="oamt">{rs(o.total_paise)}</div>
@@ -112,23 +112,23 @@ export default function Orders() {
         {o.special_instructions && <div className="ordnote">📝 ORDER NOTE: {o.special_instructions}</div>}
         {o.delivery_address && <div className="addr">📍 {o.delivery_address}{o.delivery_pincode ? ` — ${o.delivery_pincode}` : ''}</div>}
         <div className="tags">
-          <TypeTag o={o} /><SourceTag o={o} /><StaffTag o={o} />
+          <TypeTag o={o} /><SourceTag o={o} /><StaffTag o={o} /><PayTag o={o} />
           {o.amendment_count > 0 && <span className="tag am">Amended ×{o.amendment_count}</span>}
           {o.discount_paise > 0 && <span className="tag disc">Disc {rs(o.discount_paise)}</span>}
           <Age o={o} />
         </div>
-        {col === 'prep' && <Slide label={o.order_type === 'delivery' ? 'Slide to out for delivery' : 'Slide to ready'} color="#1a5fa8" onDone={() =>
+        {col === 'prep' && <Slide confirm label={o.order_type === 'delivery' ? 'Tap: out for delivery' : 'Tap: ready'} color="#1a5fa8" onDone={() =>
           o.order_type === 'delivery' && !o.rider_id
             ? new Promise((res) => act.assignRider(o, () => void act.setStatus(o, 'ready').then(res)))
             : act.setStatus(o, 'ready')} />}
-        {col === 'ready' && <Slide label="Slide to done" color="#5b3fbf" onDone={() => act.setStatus(o, 'delivered')} />}
+        {col === 'ready' && <Slide confirm label="Tap: done" color="#5b3fbf" onDone={() => act.setStatus(o, 'delivered')} />}
         {col === 'dine' && (o.status === 'pending'
           ? <div className="money due">Waiting for accept</div>
           : <button className="donebtn" onClick={() => act.markDone(o)}>✓ Mark done</button>)}
         {rider && <div className="addr">🛵 {rider.name}</div>}
         {o.order_type !== 'dine-in' && ['ready'].includes(o.status) && !paidUp &&
           <div className="money due">💵 Collect {rs(o.total_paise)} {o.order_type === 'delivery' ? 'on delivery' : 'at the counter'}</div>}
-        {paidUp && <div className="money">✓ {rs(o.cash_amount_paise ?? o.total_paise)} collected</div>}
+        {paidUp && <div className="money">✓ {rs(o.cash_amount_paise ?? o.total_paise)} {o.payment_method === 'upi' ? 'paid by UPI' : 'collected'}</div>}
         {o.cancel_reason && <div className="money bad">✕ {o.cancel_reason}{o.cancelled_by ? ` · ${o.cancelled_by}` : ''}</div>}
         {paidUp && o.payment_taken_by && <div className="whotook">Taken by {o.payment_taken_by}</div>}
         <div className="mini">
@@ -405,7 +405,7 @@ function MobileOrders({
                   {o.order_type === 'delivery' ? '🚚 Delivery' : o.order_type === 'dine-in' ? `🍽️ Dine-in · Table ${o.table_number ?? '?'}` : '🛍️ Takeaway'}
                 </span>
                 <SourceTag o={o} />
-                <StaffTag o={o} />
+                <StaffTag o={o} /><PayTag o={o} />
                 {o.amendment_count > 0 && <span className="tag am">Amended ×{o.amendment_count}</span>}
                 {o.discount_paise > 0 && <span className="tag disc">Disc {rs(o.discount_paise)}</span>}
                 {rider && <span className="tag dl">🛵 {rider.name}</span>}

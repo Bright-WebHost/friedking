@@ -15,7 +15,7 @@ export async function settleTable(ctx: Ctx, sessionId: string, options: {
   if (!session) throw new HttpError(404, 'That tab was not found')
 
   const rounds = check(await ctx.admin.from('orders')
-    .select('id, order_number, total_paise, status, updated_at, accepted_at, delivered_at, customer:customers(phone), items:order_items(name_snapshot, quantity, line_total_paise)')
+    .select('id, order_number, total_paise, status, updated_at, accepted_at, delivered_at, cash_collected, cash_amount_paise, customer:customers(phone), items:order_items(name_snapshot, quantity, line_total_paise)')
     .eq('branch_id', ctx.branch.id).eq('table_session_id', session.id)
     .in('status', ['pending', 'confirmed', 'preparing', 'ready', 'delivered'])
     .order('created_at').order('id'), 'load the rounds') ?? []
@@ -33,13 +33,20 @@ export async function settleTable(ctx: Ctx, sessionId: string, options: {
   if (options.phone && !phone) throw new HttpError(400, 'Enter a valid WhatsApp number')
   const now = new Date().toISOString()
 
-  for (const [index, order] of rounds.entries()) {
+  // Rounds already paid at the POS (Cash or UPI) keep their payment; only the rest is collected now.
+  const prepaidPaise = rounds.filter((o) => o.cash_collected).reduce((sum, o) => sum + Number(o.cash_amount_paise ?? o.total_paise), 0)
+  const duePaise = options.amountPaise != null && options.amountPaise !== ''
+    ? Math.max(0, amount - prepaidPaise)
+    : rounds.filter((o) => !o.cash_collected).reduce((sum, o) => sum + o.total_paise, 0)
+  const firstUnpaidId = rounds.find((o) => !o.cash_collected)?.id ?? null
+
+  for (const order of rounds) {
     const updates = {
       status: 'delivered', delivered_at: order.delivered_at ?? now,
       ...(!order.accepted_at ? { accepted_at: now, accepted_by: ctx.staff.name } : {}),
-      ...(options.paymentCollected !== false ? {
+      ...(options.paymentCollected !== false && !order.cash_collected ? {
         cash_collected: true, cash_collected_at: now,
-        cash_amount_paise: index === 0 ? amount : 0, payment_taken_by: ctx.staff.name,
+        cash_amount_paise: order.id === firstUnpaidId ? duePaise : 0, payment_taken_by: ctx.staff.name,
       } : {}),
     }
     const changed = check(await ctx.admin.from('orders').update(updates)

@@ -118,7 +118,7 @@ export default function NewOrderAlert({ onNew, sirenBeat }: { onNew: (o: DOrder)
               <div className="prep">
                 {PREP.map((m) => <button key={m} aria-pressed={prep === m} onClick={() => setPrep(m)}>{m} min</button>)}
               </div>
-              <Slide big pulse label="Slide right to ACCEPT →" color="#3ab757" onDone={accept} />
+              <Slide big pulse label="Tap to ACCEPT" color="#3ab757" onDone={accept} />
               <button className="btn ghost" style={{ marginTop: 10 }} onClick={() => setPane('decline')}>Decline this order</button>
             </>
           ) : (
@@ -127,7 +127,7 @@ export default function NewOrderAlert({ onNew, sirenBeat }: { onNew: (o: DOrder)
               <div className="reason">
                 {REASONS.map((r) => <button key={r} aria-pressed={reason === r} onClick={() => setReason(r)}>{r}</button>)}
               </div>
-              <Slide big label={reason ? 'Slide right to DECLINE →' : 'Pick a reason first'} color="#6b6f78" onDone={decline} />
+              <Slide big label={reason ? 'Tap to DECLINE' : 'Pick a reason first'} color="#6b6f78" onDone={decline} />
               <button className="btn ghost" style={{ marginTop: 10 }} onClick={() => setPane('accept')}>← Back</button>
             </>
           )}

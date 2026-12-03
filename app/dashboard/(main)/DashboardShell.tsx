@@ -185,7 +185,7 @@ export default function DashboardShell({ staff, children }: { staff: StaffContex
           </div>
         </div>
       )}
-      <div className="shell">
+      <div className={`shell ${active?.key === 'pos' ? 'poswide' : ''}`}>
         <aside className={navOpen ? 'open' : ''}>
           <button className="navdrawer-close" aria-label="Close menu" onClick={() => setNavOpen(false)}>✕</button>
           <div className="brandwrap">
@@ -230,6 +230,9 @@ export default function DashboardShell({ staff, children }: { staff: StaffContex
               <span className="pilb ok">● Live</span>
               <span className="pilb upd" title="Last time data was fetched">⟳ Updated {updatedAt ? istTime(updatedAt) : '…'}</span>
               {!soundOn && <button className="pilb warn" onClick={() => { enableSound(); chime() }}>🔕 Tap to enable sound</button>}
+              {/* Shortcut between the two screens staff use all day: POS <-> Tables & Orders. */}
+              {slug && active?.key === 'pos' && <Link className="hdrlink" href={`/dashboard/${slug}/orders`}>🧾 Tables &amp; Orders</Link>}
+              {slug && active?.key === 'orders' && <Link className="hdrlink" href={`/dashboard/${slug}/pos`}>🛒 POS</Link>}
             </div>
             <div className="mobonly">
               <button className="btn sm ghost" title={soundOn ? 'Sound on' : 'Enable sound'} onClick={() => { enableSound(); chime() }}>{soundOn ? '🔔' : '🔕'}</button>

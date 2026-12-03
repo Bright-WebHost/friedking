@@ -57,6 +57,13 @@ export function StaffTag({ o }: { o: DOrder }) {
   return o.taken_by ? <span className="tag staff" title="Order taken by">👤 {o.taken_by}</span> : null
 }
 
+/** How the order is paid: Cash or UPI. A dine-in tab shows it only once it has been paid. */
+export function PayTag({ o }: { o: DOrder }) {
+  if (o.order_type === 'dine-in' && !o.cash_collected) return null
+  const upi = o.payment_method === 'upi'
+  return <span className={`tag pay ${upi ? 'pay-upi' : 'pay-cash'}`} title="Payment method">{upi ? '📱 UPI' : '💵 Cash'}</span>
+}
+
 /** Everything you can do to an order, plus the modal currently open. */
 export function useOrderActions(reload: () => unknown) {
   const { api, toast, settings, branch, riders, staff } = useDash()
@@ -183,7 +190,7 @@ function OrderDetails({ o, rounds, onClose }: { o: DOrder; rounds?: DOrder[]; on
     <Modal onClose={onClose} className="wide">
       <h3 style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}><span>#{o.order_number}</span><span style={{ fontSize: 14, color: 'var(--muted)', textTransform: 'capitalize' }}>{statusLabel(o)}</span></h3>
       <div className="tags" style={{ marginBottom: 10 }}>
-        <TypeTag o={o} /><SourceTag o={o} /><StaffTag o={o} />
+        <TypeTag o={o} /><SourceTag o={o} /><StaffTag o={o} /><PayTag o={o} />
         {o.amendment_count > 0 && <span className="tag am">Amended ×{o.amendment_count}</span>}
         {o.discount_paise > 0 && <span className="tag disc">Discount {rs(o.discount_paise)}</span>}
       </div>

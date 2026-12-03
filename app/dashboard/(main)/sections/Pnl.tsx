@@ -2,6 +2,8 @@
 
 import { useState } from 'react'
 import type { DExpense, DOrder } from '@/lib/dashboard/types'
+
+interface AggSale { id: string; platform: 'zomato' | 'swiggy'; amount_paise: number; sale_date: string }
 import { compareLabel, downloadCsv, inBounds, ist, Loading, Modal, pct, previousBounds, RangeChips, rangeBounds, rs, todayIST, useDash, useLoad, type Range } from '../kit'
 import type { MenuData } from './Menu'
 import { dishMargins } from './Stock'
@@ -18,12 +20,13 @@ export default function Pnl() {
   const pb = previousBounds(range)
   const { data, error, reload } = useLoad(async () => {
     const since = range === 'all' ? null : new Date((pb ?? b).start).toISOString()
-    const [o, m, e] = await Promise.all([
+    const [o, m, e, a] = await Promise.all([
       api.get<{ orders: DOrder[] }>('orders', { since, limit: 2000 }),
       api.get<MenuData>('menu'),
       api.get<{ expenses: DExpense[] }>('expenses'),
+      api.get<{ sales: AggSale[] }>('aggregators').catch(() => ({ sales: [] as AggSale[] })),
     ])
-    return { orders: o.orders, menu: m, expenses: e.expenses }
+    return { orders: o.orders, menu: m, expenses: e.expenses, sales: a.sales }
   }, [api, range, custom.from, custom.to])
   if (!data) return <Loading error={error} onRetry={reload} />
 
@@ -33,7 +36,11 @@ export default function Pnl() {
 
   const summary = (bb: B) => {
     const ord = data.orders.filter((o) => o.status !== 'cancelled' && inBounds(o.created_at, bb))
-    const revenue = ord.reduce((s, o) => s + o.total_paise, 0)
+    // Zomato / Swiggy amounts typed at the POS (no dish list, so they carry no ingredient cost here).
+    const plat = data.sales.filter((x) => inBounds(`${x.sale_date}T12:00:00+05:30`, bb))
+    const zomato = plat.filter((x) => x.platform === 'zomato').reduce((s, x) => s + x.amount_paise, 0)
+    const swiggy = plat.filter((x) => x.platform === 'swiggy').reduce((s, x) => s + x.amount_paise, 0)
+    const revenue = ord.reduce((s, o) => s + o.total_paise, 0) + zomato + swiggy
     let cogs = 0, matched = 0, excluded = 0
     for (const o of ord) for (const l of o.items) {
       const c = (l.menu_item_id ? costById.get(l.menu_item_id) : undefined) ?? costByName.get(l.name_snapshot.trim().toLowerCase())
@@ -41,7 +48,7 @@ export default function Pnl() {
     }
     const exp = data.expenses.filter((e) => inBounds(`${e.expense_date}T12:00:00+05:30`, bb))
     const expenses = exp.reduce((s, e) => s + e.amount_paise, 0)
-    return { revenue, cogs, matched, excluded, expenses, gross: revenue - cogs, net: revenue - cogs - expenses, exp }
+    return { revenue, zomato, swiggy, cogs, matched, excluded, expenses, gross: revenue - cogs, net: revenue - cogs - expenses, exp }
   }
   const cur = summary(b)
   const prev = pb ? summary(pb) : null
@@ -101,6 +108,7 @@ export default function Pnl() {
         <p className="asub" style={{ margin: '0 0 6px' }}>Where the money went</p>
         <Waterfall revenue={cur.revenue} cogs={cur.cogs} expenses={cur.expenses} net={cur.net} />
         <div className="pnlrow"><div className="pnlrow-label">Revenue</div><div className="pnlrow-right"><div className="pnlrow-val">{rs(cur.revenue)}</div>{delta(cur.revenue, prev?.revenue)}</div></div>
+        {(cur.zomato > 0 || cur.swiggy > 0) && <div className="pnlrow sub"><div className="pnlrow-label">of which Zomato {rs(cur.zomato)} · Swiggy {rs(cur.swiggy)}<span className="pnlflag">no ingredient cost</span></div><div className="pnlrow-right" /></div>}
         <div className="pnlrow sub"><div className="pnlrow-label">− Cost of Goods Sold{cur.excluded > 0 && <span className="pnlflag">partial</span>}</div><div className="pnlrow-right"><div className="pnlrow-val">{rs(cur.cogs)}</div>{delta(cur.cogs, prev?.cogs, true)}</div></div>
         <div className="pnlrow total"><div className="pnlrow-label">Gross Profit</div><div className="pnlrow-right"><div className="pnlrow-val">{rs(cur.gross)}<span className="pnlmargin">{cur.revenue > 0 ? `${pct((cur.gross / cur.revenue) * 100)} margin` : ''}</span></div>{delta(cur.gross, prev?.gross)}</div></div>
         <div className="pnlrow sub"><div className="pnlrow-label">− Operating Expenses</div><div className="pnlrow-right"><div className="pnlrow-val">{rs(cur.expenses)}</div>{delta(cur.expenses, prev?.expenses, true)}</div></div>

@@ -112,7 +112,8 @@ export const statusLabel = (o: Pick<DOrder, 'status' | 'order_type'>) =>
   o.status === 'ready' ? (o.order_type === 'delivery' ? 'out for delivery' : o.order_type === 'dine-in' ? 'served' : 'ready for pickup')
     : o.status === 'pending' ? 'new' : o.status
 export const typeLabel = (t: string) => (t === 'pickup' ? 'takeaway' : t)
-export const customerName = (o: DOrder) => o.customer?.name || 'Guest'
+/** A POS order with no contact is shown as "ORD 1204". */
+export const customerName = (o: DOrder) => o.customer?.name || (o.customer ? 'Guest' : `ORD ${o.order_number}`)
 
 // ---------------------------------------------------------------- IST date ranges (Oceana's chips)
 
@@ -214,102 +215,44 @@ export function Img({ src, alt = '', className = '' }: { src: string | null | un
   return src ? <img src={src} alt={alt} loading="lazy" className={className} /> : <img src="/brand/mark-red.png" alt="" className={`${className} ph`} />
 }
 
-/** Pointer movement stays on compositor transforms; cancelled gestures never confirm. */
-export function Slide({ label, color, onDone, big = false, pulse = false }: { label: string; color: string; onDone: () => unknown; big?: boolean; pulse?: boolean }) {
+/**
+ * One-tap action button (used to be a swipe slider; the name stays so every screen keeps working).
+ * A second tap while the first is still running is ignored, so an order cannot move twice.
+ */
+export function Slide({ label, color, onDone, big = false, pulse = false, confirm = false }: { label: string; color: string; onDone: () => unknown; big?: boolean; pulse?: boolean; confirm?: boolean }) {
   const { busy } = useDash()
-  const box = useRef<HTMLDivElement>(null)
-  const knob = useRef<HTMLDivElement>(null)
-  const fill = useRef<HTMLDivElement>(null)
-  const [text, setText] = useState(label)
-  const [mode, setMode] = useState<'idle' | 'dragging' | 'working'>('idle')
-  const drag = useRef<{ pointerId: number; x0: number; max: number } | null>(null)
-  const position = useRef(0)
-  const frame = useRef<number | null>(null)
+  const [working, setWorking] = useState(false)
+  // confirm: the first tap only arms the button (3 s) so a stray touch cannot move an order; the second tap does it.
+  const [armed, setArmed] = useState(false)
+  const armTimer = useRef<number | undefined>(undefined)
   const pending = useRef(false)
-  const overThreshold = useRef(false)
-  const held = useRef(false)
   const mounted = useRef(true)
-  const knobW = big ? 66 : 50
-
-  const releaseBusy = () => {
-    if (!held.current) return
-    held.current = false
-    busy.current = Math.max(0, busy.current - 1)
-  }
-  const paint = () => {
-    if (knob.current) knob.current.style.transform = `translate3d(${position.current}px, 0, 0)`
-    if (fill.current && box.current) fill.current.style.transform = `scaleX(${(position.current + knobW + 6) / Math.max(1, box.current.clientWidth)})`
-  }
-  const moveTo = (value: number) => {
-    position.current = value
-    if (frame.current === null) frame.current = requestAnimationFrame(() => { frame.current = null; paint() })
-  }
-  useEffect(() => {
-    mounted.current = true
-    const resize = new ResizeObserver(() => { if (!drag.current && !pending.current) { position.current = 0; paint() } })
-    if (box.current) resize.observe(box.current)
-    paint()
-    return () => {
-      mounted.current = false
-      if (frame.current !== null) cancelAnimationFrame(frame.current)
-      frame.current = null
-      drag.current = null
-      releaseBusy()
-      resize.disconnect()
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; window.clearTimeout(armTimer.current) } }, [])
+  const tap = async (e: React.MouseEvent) => {
+    e.stopPropagation()
+    if (pending.current) return
+    if (confirm && !armed) {
+      setArmed(true)
+      window.clearTimeout(armTimer.current)
+      armTimer.current = window.setTimeout(() => setArmed(false), 3000)
+      return
     }
-  }, [busy, knobW])
-  useEffect(() => { if (!drag.current && !pending.current) setText(label) }, [label])
-
-  const down = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!box.current || pending.current || drag.current || !e.isPrimary || e.button !== 0) return
-    e.preventDefault()
-    e.currentTarget.setPointerCapture(e.pointerId)
-    drag.current = { pointerId: e.pointerId, x0: e.clientX, max: Math.max(0, box.current.clientWidth - knobW - 6) }
-    held.current = true
-    busy.current += 1
-    position.current = 0
-    overThreshold.current = false
-    setText(label)
-    setMode('dragging')
-  }
-  const move = (e: React.PointerEvent<HTMLDivElement>) => {
-    const gesture = drag.current
-    if (!gesture || gesture.pointerId !== e.pointerId) return
-    const next = Math.max(0, Math.min(gesture.max, e.clientX - gesture.x0))
-    moveTo(next)
-    const passed = next > gesture.max * 0.55
-    if (passed !== overThreshold.current) { overThreshold.current = passed; setText(passed ? 'Release' : label) }
-  }
-  const cancel = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!drag.current || drag.current.pointerId !== e.pointerId) return
-    drag.current = null
-    releaseBusy()
-    setMode('idle'); setText(label); moveTo(0)
-  }
-  const up = async (e: React.PointerEvent<HTMLDivElement>) => {
-    const gesture = drag.current
-    if (!gesture || gesture.pointerId !== e.pointerId) return
-    const passed = gesture.max > 0 && e.clientX - gesture.x0 > gesture.max * 0.55
-    drag.current = null
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
-    if (!passed) { releaseBusy(); setMode('idle'); setText(label); moveTo(0); return }
+    window.clearTimeout(armTimer.current)
+    setArmed(false)
     pending.current = true
-    moveTo(gesture.max)
-    setMode('working')
-    setText('Working…')
+    busy.current += 1
+    setWorking(true)
     try { await onDone() } catch { /* The caller reports its error; allow another attempt. */ }
     finally {
       pending.current = false
-      releaseBusy()
-      if (mounted.current) { setMode('idle'); setText(label); moveTo(0) }
+      busy.current = Math.max(0, busy.current - 1)
+      if (mounted.current) setWorking(false)
     }
   }
   return (
-    <div ref={box} className={`slide ${mode} ${big ? 'big' : ''} ${pulse ? 'pulsering' : ''}`} aria-busy={mode === 'working'} onClick={(e) => e.stopPropagation()}>
-      <div ref={fill} className="fill" style={{ background: color, opacity: 0.16, transform: 'scaleX(0)' }} />
-      <div className="lbl2">{text}</div>
-      <div ref={knob} className="knob" style={{ background: color, transform: 'translate3d(0, 0, 0)' }} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel} onLostPointerCapture={cancel}>›</div>
-    </div>
+    <button type="button" className={`tapbtn ${big ? 'big' : ''} ${pulse ? 'pulsering' : ''}`} style={{ background: armed ? '#d97706' : color }} disabled={working} aria-busy={working} onClick={tap}>
+      {working ? 'Working…' : armed ? 'Tap again to confirm' : label}
+    </button>
   )
 }
 

@@ -55,7 +55,7 @@ export interface DOrder {
   amendment_count: number
   table_session_id: string | null
   table_number: number | null
-  customer_id: string
+  customer_id: string | null
   customer: { id: string; name: string | null; phone: string } | null
   items: DOrderItem[]
 }

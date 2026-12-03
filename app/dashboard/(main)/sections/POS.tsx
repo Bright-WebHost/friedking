@@ -4,10 +4,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { calcTotals } from '@/lib/utils'
 import { isBoss } from '@/lib/dashboard/access'
 import type { DCategory, DCustomer, DMenuItem, DOrder, DProgram, DSession, DTable } from '@/lib/dashboard/types'
-import { Img, Loading, openPrintWindow, phoneShort, printReceipt, rs, useDash, useLoad, usePoll } from '../kit'
+import { ist, Img, Loading, openPrintWindow, phoneShort, printReceipt, rs, todayIST, useDash, useLoad, usePoll } from '../kit'
 
 const PER_CAT = 8
 type OType = 'pickup' | 'delivery' | 'dine-in'
+interface AggSale { id: string; platform: 'zomato' | 'swiggy'; amount_paise: number; sale_date: string; created_by_name: string | null; created_at: string }
 interface PosData { items: DMenuItem[]; categories: DCategory[]; program: DProgram | null; popularIds: string[] }
 
 export default function POS() {
@@ -28,7 +29,9 @@ export default function POS() {
   const [cat, setCat] = useState('All')
   const [q, setQ] = useState('')
   const [cart, setCart] = useState<Record<string, number>>({})
-  const [type, setType] = useState<OType>((init.current?.orderType as OType) ?? 'pickup')
+  // Dine-in is the default on a computer; phones keep takeaway because tables are run from the Tables page there.
+  const [type, setType] = useState<OType>((init.current?.orderType as OType) ?? (typeof window !== 'undefined' && window.innerWidth <= 640 ? 'pickup' : 'dine-in'))
+  const [pay, setPay] = useState<'' | 'cash' | 'upi'>('')
   const [phone, setPhone] = useState(String(init.current?.phone ?? ''))
   const [name, setName] = useState(String(init.current?.name ?? ''))
   const [address, setAddress] = useState('')
@@ -104,7 +107,8 @@ export default function POS() {
   const submit = async () => {
     if (submitting.current || !lines.length) return
     setBad('')
-    if (digits.length < 10) { setBad('phone'); toast('Enter a valid WhatsApp number'); return }
+    if (digits && digits.length < 10) { setBad('phone'); toast('Enter a full 10-digit number, or leave it empty'); return }
+    if (type !== 'dine-in' && !pay) { setBad('pay'); toast('Choose Cash or UPI first: payment is taken before the order is placed'); return }
     if (type === 'delivery' && !address.trim()) { setBad('address'); toast('Delivery needs an address'); return }
     if (type === 'dine-in') {
       if (!table.trim()) { setBad('table'); toast('Dine-in needs a table number'); return }
@@ -123,12 +127,12 @@ export default function POS() {
     const printWindow = settings.auto_print === 'true' ? openPrintWindow() : null
     try {
       const r = await api.post<{ orderId: string; orderNumber: number; totalPaise: number }>('pos', 'create', {
-        phone: digits, name, orderType: type, address, pincode, tableNumber: type === 'dine-in' ? Number(table) : null,
+        phone: digits, name, orderType: type, paymentMethod: pay || undefined, address, pincode, tableNumber: type === 'dine-in' ? Number(table) : null,
         lines: lines.map((l) => ({ itemId: l.item.id, quantity: l.qty })),
         redeemPoints: pts, discountPct: discountPct || undefined, discountPasscode: discountPct ? discountPasscode : undefined,
       })
       toast(`#${r.orderNumber} sent to the kitchen`)
-      clear(); setCartOpen(false); setPhone(''); setName(''); setAddress(''); setPincode(''); setTable('')
+      clear(); setPay(''); setCartOpen(false); setPhone(''); setName(''); setAddress(''); setPincode(''); setTable('')
       window.dispatchEvent(new Event('fk-orders-changed'))
       go('orders')
       if (settings.auto_print === 'true') {
@@ -205,6 +209,7 @@ export default function POS() {
       </div>
 
       {cartOpen && <div className="navbackdrop" style={{ zIndex: 65 }} onClick={() => setCartOpen(false)} />}
+      <div className="posside">
       <div className={`cartbox ${cartOpen ? 'open' : ''} ${count ? 'hasitems' : ''}`}>
         <div className="ch" onClick={(e) => { if ((e.target as HTMLElement).tagName !== 'BUTTON') setCartOpen((o) => !o) }}>
           <span>🛒 Current order{count ? ` · ${count} · ${rs(finalTotal)}` : ''}</span>
@@ -231,7 +236,7 @@ export default function POS() {
         </div>
         <div className="cfoot">
           <div className="pphwrap">
-            <input className={`f2 ${bad === 'phone' ? 'ferr' : ''}`} placeholder="WhatsApp number *" inputMode="numeric" value={phone} autoComplete="off"
+            <input className={`f2 ${bad === 'phone' ? 'ferr' : ''}`} placeholder="WhatsApp number (optional)" inputMode="numeric" value={phone} autoComplete="off"
               onChange={(e) => { setPhone(e.target.value); setTypeahead(true); setRedeemOn(false) }} onBlur={() => setTimeout(() => setTypeahead(false), 150)} />
             {hits.length > 0 && <div className="postype">{hits.map((c) => (
               <button key={c.id} onMouseDown={(e) => e.preventDefault()} onClick={() => { setPhone(phoneShort(c.phone)); setName(c.name ?? ''); setTypeahead(false) }}>
@@ -244,7 +249,7 @@ export default function POS() {
             <div className="plh"><b>{match.name || 'Customer'}</b><span>{match.total_orders} orders</span></div>
             {program && <div style={{ marginTop: 3, fontSize: 11.5, color: '#8a6300', fontWeight: 700 }}>{match.points_balance} pts (≈{rs(match.points_balance * program.redemption_paise_per_point)}){match.tier ? ` · ${match.tier}` : ''}</div>}
           </div>}
-          <input className="f2" placeholder="Customer name" value={name} onChange={(e) => setName(e.target.value)} />
+          <input className="f2" placeholder="Customer name (optional)" value={name} onChange={(e) => setName(e.target.value)} />
           {type === 'delivery' && <>
             <input className={`f2 ${bad === 'address' ? 'ferr' : ''}`} placeholder="Delivery address *" value={address} onChange={(e) => setAddress(e.target.value)} />
             <input className="f2" placeholder="Pincode" inputMode="numeric" maxLength={6} value={pincode} onChange={(e) => setPincode(e.target.value.replace(/\D/g, ''))} />
@@ -289,12 +294,77 @@ export default function POS() {
               <input className={`f2 ${bad === 'discount' ? 'ferr' : ''}`} type="password" inputMode="numeric" maxLength={6} autoComplete="off" aria-label="Staff discount passcode" aria-invalid={bad === 'discount'} placeholder="Discount passcode" value={discountPasscode} onChange={(e) => { setDiscountPasscode(e.target.value.replace(/\D/g, '')); if (bad === 'discount') setBad('') }} style={{ marginTop: 8, marginBottom: 0 }} />
             </div>}
           </div>}
+          {/* Takeaway / delivery: payment is required. Dine-in: optional, tap the chosen one again to clear it (paid at table close). */}
+          <div className={`paybox ${bad === 'pay' ? 'ferr' : ''}`}>
+            <div className="plh"><b>{type === 'dine-in' ? 'Payment received (optional)' : 'Payment received *'}</b><span>{pay ? (pay === 'upi' ? 'UPI' : 'Cash') : type === 'dine-in' ? 'pay at table close' : 'choose one'}</span></div>
+            <div className="payseg">
+              <button type="button" aria-pressed={pay === 'cash'} onClick={() => { setPay(type === 'dine-in' && pay === 'cash' ? '' : 'cash'); if (bad === 'pay') setBad('') }}>💵 Cash</button>
+              <button type="button" aria-pressed={pay === 'upi'} onClick={() => { setPay(type === 'dine-in' && pay === 'upi' ? '' : 'upi'); if (bad === 'pay') setBad('') }}>📱 UPI</button>
+            </div>
+          </div>
           <div className="li" style={{ marginBottom: 2 }}><span>Total (incl. 5% GST)</span><span>{rs(totals.totalPaise)}</span></div>
           <div className="ctot"><span>Total</span><span>{rs(finalTotal)}</span></div>
           <button className="cta" disabled={!lines.length || sending} onClick={() => void submit()}>{sending ? 'Sending…' : type === 'dine-in' ? 'Send to kitchen 🚀' : 'Place order 🚀'}</button>
         </div>
       </div>
+      <AggregatorBox />
+      </div>
     </div>
     </>
+  )
+}
+
+
+/** Zomato / Swiggy: type the amount each time an order comes from them. Counted in Analytics and P&L. */
+function AggregatorBox() {
+  const { api, toast } = useDash()
+  const day = todayIST()
+  const { data, reload } = useLoad(() => api.get<{ sales: AggSale[] }>('aggregators', { from: day, to: day }), [api, day])
+  const [platform, setPlatform] = useState<'' | 'zomato' | 'swiggy'>('')
+  const [amount, setAmount] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [open, setOpen] = useState(false)
+  const sales = data?.sales ?? []
+  const sum = (p: string) => sales.filter((x) => x.platform === p).reduce((t, x) => t + x.amount_paise, 0)
+  const cnt = (p: string) => sales.filter((x) => x.platform === p).length
+
+  const add = async () => {
+    const rupees = Number(amount)
+    if (!platform) { toast('Pick Zomato or Swiggy'); return }
+    if (!Number.isFinite(rupees) || rupees < 1) { toast('Enter the amount collected'); return }
+    setSaving(true)
+    try {
+      await api.post('aggregators', 'add', { platform, amount: rupees, date: day })
+      toast(`${platform === 'zomato' ? 'Zomato' : 'Swiggy'} ${rs(Math.round(rupees * 100))} added`)
+      setAmount('')
+      await reload()
+    } catch (e) { toast(e instanceof Error ? e.message : 'Could not save') } finally { setSaving(false) }
+  }
+  const remove = async (x: AggSale) => {
+    if (!window.confirm(`Remove ${x.platform === 'zomato' ? 'Zomato' : 'Swiggy'} ${rs(x.amount_paise)}?`)) return
+    try { await api.post('aggregators', 'remove', { id: x.id }); await reload() } catch (e) { toast(e instanceof Error ? e.message : 'Could not remove') }
+  }
+
+  return (
+    <div className="aggbox">
+      <div className="aggh">
+        <b>🛵 Zomato / Swiggy</b>
+        <span>Z <b>{rs(sum('zomato'))}</b> ({cnt('zomato')}) · S <b>{rs(sum('swiggy'))}</b> ({cnt('swiggy')})</span>
+        <button type="button" onClick={() => setOpen((o) => !o)}>{open ? 'Hide' : `List (${sales.length})`}</button>
+      </div>
+      <div className="aggrow">
+        <div className="payseg">
+          <button type="button" aria-pressed={platform === 'zomato'} onClick={() => setPlatform('zomato')}>Zomato</button>
+          <button type="button" aria-pressed={platform === 'swiggy'} onClick={() => setPlatform('swiggy')}>Swiggy</button>
+        </div>
+        <input className="f2" inputMode="decimal" placeholder="₹ amount" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} onKeyDown={(e) => { if (e.key === 'Enter') void add() }} />
+        <button type="button" className="btn" disabled={saving} onClick={() => void add()}>{saving ? '…' : 'Add'}</button>
+      </div>
+      {open && <div className="agglist">
+        {sales.length ? sales.map((x) => (
+          <div key={x.id}><span className={`aggtag ${x.platform}`}>{x.platform === 'zomato' ? 'Zomato' : 'Swiggy'}</span><b>{rs(x.amount_paise)}</b><small>{ist(x.created_at)}{x.created_by_name ? ` · ${x.created_by_name}` : ''}</small><button type="button" aria-label="Remove entry" onClick={() => void remove(x)}>✕</button></div>
+        )) : <div className="none">Nothing entered today</div>}
+      </div>}
+    </div>
   )
 }

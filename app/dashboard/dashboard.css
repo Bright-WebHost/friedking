@@ -165,6 +165,10 @@
   & .slide.big { height: 58px; border-radius: 13px; }
   & .slide.big .knob { width: 66px; height: 50px; font-size: 21px; border-radius: 11px; }
   & .slide.big .lbl2 { font-size: 14px; font-weight: 800; }
+  & .tapbtn { display: block; width: 100%; height: 44px; margin-top: 10px; border-radius: 10px; color: #fff; font-weight: 800; font-size: 14px; letter-spacing: .2px; cursor: pointer; touch-action: manipulation; }
+  & .tapbtn:active { transform: scale(.98); }
+  & .tapbtn:disabled { opacity: .65; cursor: wait; }
+  & .tapbtn.big { height: 60px; font-size: 17px; border-radius: 13px; }
   & .pulsering { animation: pl 1.1s infinite; }
   & .mini { display: flex; gap: 7px; margin-top: 8px; flex-wrap: wrap; }
   & .mini button { border: 1px solid var(--line); background: #fff; padding: 6px 10px; border-radius: 8px; font-size: 12px; font-weight: 600; }
@@ -1036,3 +1040,111 @@
   & .tag.src-pos { background: #fff2db; color: #946000; }
   & .tag.staff { background: #1c1414; color: #fff; text-transform: none; letter-spacing: 0; }
 }
+
+.fkd .tag.pay-cash { background: #e7f6ec; color: #1b7a3d; border-color: #bfe5cc; }
+.fkd .tag.pay-upi { background: #ece8fb; color: #4b2fb8; border-color: #cfc5f3; }
+
+/* ---- POS: sidebar hidden (the ☰ button opens it), everything larger ---- */
+.fkd .shell.poswide { grid-template-columns: minmax(0, 1fr); }
+.fkd .shell.poswide aside { position: fixed; left: 0; top: 0; bottom: 0; width: 282px; max-width: 85vw; transform: translateX(-100%); transition: transform .24s ease; z-index: 120; }
+.fkd .shell.poswide aside.open { transform: translateX(0); box-shadow: 18px 0 48px rgba(0,0,0,.4); }
+.fkd .shell.poswide #mmenu { display: inline-flex; align-items: center; justify-content: center; width: 42px; height: 42px; border-radius: 10px; background: var(--red); color: #fff; font-size: 19px; }
+.fkd .shell.poswide .navbackdrop { display: block; position: fixed; inset: 0; z-index: 110; background: rgba(10,8,8,.55); }
+.fkd .shell.poswide .navdrawer-close { display: flex; position: absolute; top: 16px; right: 16px; width: 34px; height: 34px; z-index: 2; align-items: center; justify-content: center; background: rgba(255,255,255,.2); color: #fff; border: none; border-radius: 9px; font-size: 16px; }
+
+.fkd .posside { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.fkd .aggbox { border: 1px solid #f3dfb0; background: #fff8ed; border-radius: 12px; padding: 7px 9px; }
+.fkd .aggh { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; font-size: 11.5px; line-height: 1.2; }
+.fkd .aggh > b { font-size: 11.5px; white-space: nowrap; }
+.fkd .aggh > span { flex: 1; min-width: 0; color: var(--muted); font-size: 11px; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fkd .aggh > span b { color: var(--ink); }
+.fkd .aggh > button { color: var(--red); font-weight: 800; font-size: 11px; white-space: nowrap; }
+.fkd .aggrow { display: flex; gap: 5px; align-items: center; }
+.fkd .aggrow .f2 { flex: 1 1 0; margin: 0; min-width: 0; padding: 6px 8px; font-size: 12.5px; }
+.fkd .aggrow .payseg button { padding: 6px 8px; font-size: 11.5px; border-radius: 8px; }
+.fkd .aggrow .btn { padding: 6px 12px; font-size: 12px; border-radius: 8px; }
+.fkd .payseg { display: flex; gap: 6px; }
+.fkd .payseg button { flex: 1; padding: 11px 14px; border-radius: 10px; border: 1.5px solid var(--line); background: #fff; font-weight: 800; font-size: 13.5px; white-space: nowrap; cursor: pointer; }
+.fkd .payseg button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+.fkd .paybox { border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; margin-bottom: 8px; background: #fff; }
+.fkd .paybox.ferr { border-color: var(--red); box-shadow: 0 0 0 2px rgba(236,28,35,.15); }
+.fkd .paybox .plh { display: flex; justify-content: space-between; margin-bottom: 7px; font-size: 12.5px; }
+.fkd .agglist { margin-top: 6px; display: flex; flex-direction: column; gap: 2px; max-height: 130px; overflow: auto; }
+.fkd .agglist > div { display: flex; align-items: center; gap: 8px; font-size: 12px; padding: 3px 2px; border-bottom: 1px solid var(--line); }
+.fkd .agglist small { flex: 1; color: var(--muted); }
+.fkd .agglist button { color: var(--muted); font-weight: 800; padding: 2px 6px; }
+.fkd .aggtag { font-size: 10px; font-weight: 800; padding: 2px 6px; border-radius: 6px; text-transform: uppercase; }
+.fkd .aggtag.zomato { background: #fde8ea; color: #c4142a; }
+.fkd .aggtag.swiggy { background: #fff0e0; color: #c25a00; }
+
+@media (min-width: 1101px) {
+  .fkd .shell.poswide .pos { grid-template-columns: 220px minmax(0, 1fr) 330px; gap: 18px; }
+  .fkd .shell.poswide .catrail button { padding: 15px 13px; font-size: 14.5px; }
+  .fkd .shell.poswide .pgrid { grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 12px; }
+  .fkd .shell.poswide .pbody { padding: 10px 11px 12px; }
+  .fkd .shell.poswide .pbody b { font-size: 14.5px; }
+  .fkd .shell.poswide .pbody i { font-size: 16px; }
+  .fkd .shell.poswide .csec h4 { font-size: 13.5px; }
+  .fkd .shell.poswide .psearch input { padding: 15px 16px 15px 42px; font-size: 16px; }
+}
+
+.fkd .ovpill.zomato { background: linear-gradient(135deg, #e23744, #b3162a); }
+.fkd .ovpill.swiggy { background: linear-gradient(135deg, #fc8019, #c75a00); }
+
+@media (min-width: 1101px) {
+  .fkd .posside { position: sticky; top: 78px; }
+  .fkd .posside .cartbox { position: static; }
+}
+@media (max-width: 1100px) {
+  .fkd .posside { position: static; margin-bottom: 72px; }
+}
+
+/* Zomato / Swiggy box: the amount field gets the spare room, the buttons keep their own width */
+.fkd .aggrow .payseg { flex: none; }
+.fkd .aggrow .payseg button { flex: none; }
+.fkd .aggrow .f2 { flex: 1 1 70px; min-width: 70px; width: auto; }
+.fkd .aggrow .btn { flex: none; width: auto; }
+
+/* POS looks right at a 90% browser zoom, so on computers it is drawn at 90% at normal zoom.
+   Only the header and the POS area are scaled; popups (new-order alert, modals) stay full screen. */
+@media (min-width: 1101px) {
+  .fkd .shell.poswide .pos { zoom: 0.9; }
+}
+
+/* POS (computers): the right column is exactly one screen tall. The order box scrolls inside it and the Zomato / Swiggy box
+   stays pinned underneath, so it is always visible however long the order gets. */
+@media (min-width: 1101px) {
+  .fkd .shell.poswide .posside { height: calc((100dvh - 86px) / 0.9); }
+  .fkd .shell.poswide .posside .cartbox { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+  .fkd .shell.poswide .posside .aggbox { flex: none; }
+  .fkd .shell.poswide .posside .clines { max-height: none; }
+}
+
+/* POS page: slimmer "Need help?" strip and header so the whole right column (order box + Zomato / Swiggy) fits on screen.
+   The two bars are about 70px tall together; the POS area below is drawn at 90%. */
+@media (min-width: 1101px) {
+  .fkd .shell.poswide .helpbar { height: 22px; font-size: 11.5px; }
+  .fkd .shell.poswide main.hashelp .head { top: 22px; }
+  .fkd .shell.poswide .head { padding: 5px 20px; margin-bottom: 8px; gap: 10px; }
+  .fkd .shell.poswide .head h1 { font-size: 22px; }
+  .fkd .shell.poswide #mmenu { width: 36px; height: 36px; font-size: 17px; }
+  .fkd .shell.poswide .pilb { padding: 4px 11px; font-size: 11.5px; }
+  .fkd .shell.poswide .pilb.branch { padding: 4px 14px; font-size: 14px; }
+  .fkd .shell.poswide .catrail { top: calc(78px / 0.9); max-height: calc((100dvh - 86px) / 0.9); }
+  .fkd .shell.poswide .posside { top: calc(78px / 0.9); height: calc((100dvh - 86px) / 0.9); }
+}
+
+/* Header shortcut POS <-> Tables & Orders: a boxed button at the far right end of the header */
+.fkd .hdrlink { display: inline-flex; align-items: center; gap: 7px; padding: 8px 16px; border-radius: 8px; background: #fff; color: var(--red); border: 2px solid var(--red); font-weight: 800; font-size: 13.5px; text-decoration: none; white-space: nowrap; }
+.fkd .hdrlink:hover { background: var(--red); color: #fff; }
+.fkd .hdrlink:active { transform: scale(.97); }
+@media (min-width: 1101px) { .fkd .shell.poswide .hdrlink { padding: 3px 12px; font-size: 12.5px; } }
+@media (max-width: 860px) { .fkd .hdrlink { padding: 5px 10px; font-size: 12px; } }
+
+/* POS category box: red background, white text; the selected category is a white pill */
+.fkd .catrail { background: var(--red); border-color: var(--red); }
+.fkd .catrail button { color: #fff; }
+.fkd .catrail button:hover { background: rgba(255,255,255,.16); color: #fff; }
+.fkd .catrail .ct { background: rgba(255,255,255,.25); color: #fff; }
+.fkd .catrail button[aria-pressed="true"] { background: #fff; color: var(--red); }
+.fkd .catrail button[aria-pressed="true"] .ct { background: var(--red); color: #fff; }

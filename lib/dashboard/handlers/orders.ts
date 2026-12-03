@@ -29,7 +29,7 @@ interface OrderRow {
   loyalty_points_redeemed: number
   cash_collected: boolean
   rider_id: string | null
-  customer_id: string
+  customer_id: string | null
   table_session_id: string | null
 }
 
@@ -116,17 +116,17 @@ export async function moveOrder(ctx: Ctx, order: OrderRow, to: Status, opts: {
     if (error) console.error('[dashboard] stock for order', order.order_number, error.message)
   }
   // Reward points used on the order go back to the customer when it is cancelled, and are taken again on undo.
-  if (to === 'cancelled' && from !== 'cancelled' && order.loyalty_points_redeemed > 0) {
-    await refundLoyalty(ctx.admin, order, ctx.staff.name)
+  if (to === 'cancelled' && from !== 'cancelled' && order.loyalty_points_redeemed > 0 && order.customer_id) {
+    await refundLoyalty(ctx.admin, { ...order, customer_id: order.customer_id }, ctx.staff.name)
   }
-  if (from === 'cancelled' && to !== 'cancelled' && order.loyalty_points_redeemed > 0) {
+  if (from === 'cancelled' && to !== 'cancelled' && order.loyalty_points_redeemed > 0 && order.customer_id) {
     const { data: r } = await ctx.admin.rpc('fk_loyalty_redeem', { p_customer_id: order.customer_id, p_points: order.loyalty_points_redeemed, p_order_id: order.id, p_note: `Order #${order.order_number} restored`, p_staff: ctx.staff.name })
     if (!r?.ok) {
       // The points were spent meanwhile: the order is charged in full.
       await ctx.admin.from('orders').update({ loyalty_points_redeemed: 0, loyalty_discount_paise: 0, total_paise: Math.round((order.total_paise + order.loyalty_discount_paise) / 100) * 100 }).eq('id', order.id)
     }
   }
-  if (to === 'delivered' && from !== 'delivered') {
+  if (to === 'delivered' && from !== 'delivered' && order.customer_id) {
     const { error } = await ctx.admin.rpc('fk_loyalty_earn', { p_order_id: order.id })
     if (error) console.error('[dashboard] loyalty earn', order.order_number, error.message)
   }

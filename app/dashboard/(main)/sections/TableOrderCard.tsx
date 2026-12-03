@@ -49,10 +49,10 @@ export default function TableOrderCard({ order, act, mobile = false, onOpen }: {
       {order.status === 'pending' && <div className="money due">Accept the new round to continue</div>}
       {order.status === 'preparing' && (mobile
         ? <button className="mobtn go" disabled={working} onClick={() => void ready()}>Mark all rounds served</button>
-        : <Slide label="Slide to ready" color="#1a5fa8" onDone={ready} />)}
+        : <Slide confirm label="Tap: ready" color="#1a5fa8" onDone={ready} />)}
       {order.status === 'ready' && (mobile
         ? <button className="mobtn go" onClick={() => void done()}>Close table &amp; mark done</button>
-        : <Slide label="Slide to done" color="#5b3fbf" onDone={done} />)}
+        : <Slide confirm label="Tap: done" color="#5b3fbf" onDone={done} />)}
       {order.cash_collected && <div className="money">✓ {rs(order.cash_amount_paise || order.total_paise)} collected</div>}
       <div className="mini table-card-actions">
         <button onClick={onOpen}>{order.status === 'delivered' ? 'View bill' : 'Manage table'}</button>

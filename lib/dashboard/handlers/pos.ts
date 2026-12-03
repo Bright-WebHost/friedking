@@ -44,14 +44,23 @@ export const posHandler: Handler = {
   },
   actions: {
     async create(ctx, b) {
-      const phone = normalizePhone(str(b.phone, 20))
-      if (!phone) throw new HttpError(400, 'Enter a valid WhatsApp number')
+      // The number is optional: without one the order is "ORD <number>", no contact is saved and nothing is sent on WhatsApp.
+      const rawPhone = str(b.phone, 20)
+      const phone = rawPhone ? normalizePhone(rawPhone) : null
+      if (rawPhone && !phone) throw new HttpError(400, 'Enter a valid WhatsApp number, or leave it empty')
       const name = str(b.name, 80)
       const type = b.orderType as 'pickup' | 'delivery' | 'dine-in'
       if (!['pickup', 'delivery', 'dine-in'].includes(type)) throw new HttpError(400, 'Pick takeaway, delivery or dine-in')
       const address = str(b.address, 400)
       const pincode = str(b.pincode, 6)
       const tableNumber = type === 'dine-in' ? int(b.tableNumber, 'table number', 1, 999) : null
+      // Takeaway and delivery are paid before the order is placed (Cash or UPI). For dine-in it is optional: a round that is
+      // paid now is saved as paid; otherwise the tab is paid when the table is closed.
+      const payment = String(b.paymentMethod ?? '')
+      const hasPayment = payment === 'cash' || payment === 'upi'
+      if (type !== 'dine-in' && !hasPayment) throw new HttpError(400, 'Choose Cash or UPI before placing the order')
+      const payNow = hasPayment
+      const paymentMethod: 'cash' | 'upi' = payment === 'upi' ? 'upi' : 'cash'
       if (type === 'delivery' && !address) throw new HttpError(400, 'Delivery needs an address')
       if (!Array.isArray(b.lines) || !b.lines.length) throw new HttpError(400, 'Add at least one dish')
 
@@ -83,17 +92,20 @@ export const posHandler: Handler = {
       }
       const discountReason = discountPaise ? optStr(b.discountReason, 120) : null
 
-      // Customer
-      const { data: existing } = await ctx.admin.from('customers').select('id, name').eq('branch_id', ctx.branch.id).eq('phone', phone).maybeSingle()
-      let customerId = existing?.id as string | undefined
-      if (!customerId) {
-        customerId = check(await ctx.admin.from('customers').insert({ branch_id: ctx.branch.id, phone, name: name || null, source: 'pos' }).select('id').single(), 'save the customer').id
-      } else if (name && !existing?.name) {
-        await ctx.admin.from('customers').update({ name }).eq('id', customerId)
+      // Customer (only when a number was given, so anonymous orders never reach the Contacts page)
+      let customerId: string | null = null
+      if (phone) {
+        const { data: existing } = await ctx.admin.from('customers').select('id, name').eq('branch_id', ctx.branch.id).eq('phone', phone).maybeSingle()
+        customerId = (existing?.id as string | undefined) ?? null
+        if (!customerId) {
+          customerId = check(await ctx.admin.from('customers').insert({ branch_id: ctx.branch.id, phone, name: name || null, source: 'pos' }).select('id').single(), 'save the customer').id
+        } else if (name && !existing?.name) {
+          await ctx.admin.from('customers').update({ name }).eq('id', customerId)
+        }
       }
 
       // Loyalty redemption (capped by the program's max % per order).
-      let redeemPoints = b.redeemPoints ? int(b.redeemPoints, 'points', 0, 1_000_000) : 0
+      let redeemPoints = b.redeemPoints && customerId ? int(b.redeemPoints, 'points', 0, 1_000_000) : 0
       let loyaltyDiscountPaise = 0
       if (redeemPoints) {
         const program = await loadProgram(ctx)
@@ -133,10 +145,13 @@ export const posHandler: Handler = {
         subtotal_paise: totals.subtotalPaise, gst_paise: totals.gstPaise, total_paise: total,
         discount_paise: discountPaise, discount_reason: discountReason,
         loyalty_points_redeemed: redeemPoints, loyalty_discount_paise: loyaltyDiscountPaise,
-        order_type: type, payment_method: 'cash', delivery_address: type === 'delivery' ? address : null,
+        order_type: type, payment_method: paymentMethod, delivery_address: type === 'delivery' ? address : null,
         delivery_pincode: type === 'delivery' ? pincode || null : null,
         table_session_id: sessionId, table_number: tableNumber,
         accepted_at: now, accepted_by: ctx.staff.name, taken_by: ctx.staff.name,
+        // A name typed without a number is kept on the order itself.
+        special_instructions: !phone && name ? `Customer: ${name}` : null,
+        ...(payNow ? { cash_collected: true, cash_amount_paise: total, cash_collected_at: now, payment_taken_by: ctx.staff.name } : {}),
         idempotency_key: `pos-${crypto.randomUUID()}`,
       }).select('id, order_number').single(), 'create the order')
 
@@ -155,7 +170,7 @@ export const posHandler: Handler = {
         const { data: r } = await ctx.admin.rpc('fk_loyalty_redeem', { p_customer_id: customerId, p_points: redeemPoints, p_order_id: order.id, p_note: `POS order #${order.order_number}`, p_staff: ctx.staff.name })
         if (!r?.ok) {
           // Points could not be taken: charge the full amount instead of giving a free discount.
-          await ctx.admin.from('orders').update({ loyalty_points_redeemed: 0, loyalty_discount_paise: 0, total_paise: total + loyaltyDiscountPaise }).eq('id', order.id)
+          await ctx.admin.from('orders').update({ loyalty_points_redeemed: 0, loyalty_discount_paise: 0, total_paise: total + loyaltyDiscountPaise, ...(payNow ? { cash_amount_paise: total + loyaltyDiscountPaise } : {}) }).eq('id', order.id)
         }
       }
 
@@ -170,9 +185,10 @@ export const posHandler: Handler = {
         else tableRunningTotalPaise = (tableOrders ?? []).reduce((sum, row) => sum + Number(row.total_paise ?? 0), 0)
       }
 
-      await emitOrderEvent(ctx, order.id, 'order_created', {
+      // Nobody to message without a number, so an anonymous order writes no outbox event.
+      if (phone) await emitOrderEvent(ctx, order.id, 'order_created', {
         orderNumber: order.order_number, branchName: ctx.branch.name, customerName: name || null, customerPhone: phone,
-        orderType: type, paymentMethod: 'cash', deliveryAddress: type === 'delivery' ? address : null,
+        orderType: type, paymentMethod, deliveryAddress: type === 'delivery' ? address : null,
         specialInstructions: null, source: 'pos', tableNumber,
         items: lines.map((l) => ({ name: l.name, quantity: l.quantity, unitPricePaise: l.pricePaise })),
         subtotalPaise: totals.subtotalPaise, gstPaise: totals.gstPaise, totalPaise: total,

@@ -14,6 +14,7 @@ import { chatHandler } from './chat'
 import { settingsHandler } from './settings'
 import { metaHandler } from './meta'
 import { aiHandler } from './ai'
+import { aggregatorsHandler } from './aggregators'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type Body = Record<string, any>
@@ -36,6 +37,7 @@ export const HANDLERS: Record<string, Handler> = {
   stock: stockHandler,
   riders: ridersHandler,
   expenses: expensesHandler,
+  aggregators: aggregatorsHandler,
   contacts: contactsHandler,
   loyalty: loyaltyHandler,
   blast: blastHandler,
