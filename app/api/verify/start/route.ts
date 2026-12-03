@@ -25,7 +25,9 @@ export async function GET(req: NextRequest) {
   try {
     const slug = branchSlugOf(req.nextUrl.searchParams.get('branch'))
     const db = createAdminClient(slug)
-    if (!(await verificationEnabled(db)) || await verificationSkipped(db, slug)) return NextResponse.json({ enabled: false }, { headers: { 'Cache-Control': 'no-store' } })
+    // skip_verification only removes the checkout step. Logging in to see past orders (purpose=login) always needs the OTP.
+    const forLogin = req.nextUrl.searchParams.get('purpose') === 'login'
+    if (!(await verificationEnabled(db)) || (!forLogin && await verificationSkipped(db, slug))) return NextResponse.json({ enabled: false }, { headers: { 'Cache-Control': 'no-store' } })
     const cfg = await loadBranchVerifySettings(db, slug)
     const message = !!cfg?.verifyByMessage && !!cfg?.whatsappNumber && (await messageVerificationInstalled(db))
     // 'only' hides the OTP completely (the branch's Send OTP link stays configured for later).

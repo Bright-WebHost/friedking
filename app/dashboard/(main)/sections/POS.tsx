@@ -1,10 +1,11 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { calcTotals } from '@/lib/utils'
 import { isBoss } from '@/lib/dashboard/access'
 import type { DCategory, DCustomer, DMenuItem, DOrder, DProgram, DSession, DTable } from '@/lib/dashboard/types'
 import { ist, Img, Loading, openPrintWindow, phoneShort, printReceipt, rs, todayIST, useDash, useLoad, usePoll } from '../kit'
+import { isNetworkTrouble, usePosQueue } from '../posQueue'
 
 const PER_CAT = 8
 type OType = 'pickup' | 'delivery' | 'dine-in'
@@ -12,7 +13,7 @@ interface AggSale { id: string; platform: 'zomato' | 'swiggy'; amount_paise: num
 interface PosData { items: DMenuItem[]; categories: DCategory[]; program: DProgram | null; popularIds: string[] }
 
 export default function POS() {
-  const { api, toast, handoff, staff, settings, branch, go } = useDash()
+  const { api, toast, handoff, staff, settings, branch, go, slug } = useDash()
   const { data, error, reload } = useLoad(() => api.get<PosData>('pos'), [api])
   const tabs = useLoad(() => api.get<{ tables: DTable[]; sessions: DSession[]; orders: DOrder[] }>('tables'), [api])
   usePoll(tabs.reload, 30000) // also refreshed at once after any order change
@@ -86,12 +87,16 @@ export default function POS() {
   const loyaltyPaise = program ? pts * program.redemption_paise_per_point : 0
   const finalTotal = Math.max(0, Math.round((totals.totalPaise - discountPaise - loyaltyPaise) / 100) * 100)
 
-  if (!data) return <Loading error={error} onRetry={reload} />
-
-  const add = (i: DMenuItem) => {
+  // Orders that could not reach the server (no connection) wait here and are sent again by themselves.
+  const queue = usePosQueue(slug, api, (n) => { toast(`Waiting order #${n} sent to the kitchen`); window.dispatchEvent(new Event('fk-orders-changed')) })
+  // Stable, so the dish tiles below do not redraw when something else on the screen changes.
+  const add = useCallback((i: DMenuItem) => {
     if (!i.is_active) { toast(`${i.name} is marked sold out`); return }
     setCart((c) => ({ ...c, [i.id]: Math.min(50, (c[i.id] ?? 0) + 1) }))
-  }
+  }, [toast])
+
+  if (!data) return <Loading error={error} onRetry={reload} />
+
   const dec = (id: string) => setCart((c) => { const n = (c[id] ?? 0) - 1; const x = { ...c }; if (n <= 0) delete x[id]; else x[id] = n; return x })
   const clear = () => { setCart({}); setRedeemOn(false); setRedeemPts(0); setDiscOn(false); setDisc(''); setDiscountPasscode('') }
 
@@ -125,14 +130,18 @@ export default function POS() {
     submitting.current = true
     setSending(true)
     const printWindow = settings.auto_print === 'true' ? openPrintWindow() : null
+    const payload = {
+      phone: digits, name, orderType: type, paymentMethod: pay || undefined, address, pincode, tableNumber: type === 'dine-in' ? Number(table) : null,
+      lines: lines.map((l) => ({ itemId: l.item.id, quantity: l.qty })),
+      redeemPoints: pts, discountPct: discountPct || undefined, discountPasscode: discountPct ? discountPasscode : undefined,
+    }
+    // One key per order: if the first attempt reached the server but the answer was lost, the retry returns the same order.
+    const key = crypto.randomUUID()
+    const resetForm = () => { clear(); setPay(''); setCartOpen(false); setPhone(''); setName(''); setAddress(''); setPincode(''); setTable('') }
     try {
-      const r = await api.post<{ orderId: string; orderNumber: number; totalPaise: number }>('pos', 'create', {
-        phone: digits, name, orderType: type, paymentMethod: pay || undefined, address, pincode, tableNumber: type === 'dine-in' ? Number(table) : null,
-        lines: lines.map((l) => ({ itemId: l.item.id, quantity: l.qty })),
-        redeemPoints: pts, discountPct: discountPct || undefined, discountPasscode: discountPct ? discountPasscode : undefined,
-      })
+      const r = await api.post<{ orderId: string; orderNumber: number; totalPaise: number }>('pos', 'create', { ...payload, idempotencyKey: key }, { timeoutMs: 20000 })
       toast(`#${r.orderNumber} sent to the kitchen`)
-      clear(); setPay(''); setCartOpen(false); setPhone(''); setName(''); setAddress(''); setPincode(''); setTable('')
+      resetForm()
       window.dispatchEvent(new Event('fk-orders-changed'))
       go('orders')
       if (settings.auto_print === 'true') {
@@ -151,6 +160,12 @@ export default function POS() {
       }
     } catch (e) {
       printWindow?.close()
+      if (isNetworkTrouble(e)) {
+        queue.enqueue({ key, payload, label: `${type === 'pickup' ? 'Takeaway' : type === 'delivery' ? 'Delivery' : `Table ${table}`} · ${rs(finalTotal)}`, createdAt: Date.now() })
+        resetForm()
+        toast('No connection: the order is saved on this device and will be sent automatically. The kitchen does not have it yet.')
+        return
+      }
       if (e instanceof Error && e.message === 'Wrong discount passcode') setBad('discount')
       toast(e instanceof Error ? e.message : 'Could not create the order')
     } finally {
@@ -162,14 +177,7 @@ export default function POS() {
   const tile = (i: DMenuItem) => {
     const thr = i.low_stock_threshold ?? Number(settings.low_stock_threshold)
     const warn = i.track_stock ? (i.stock_qty <= 0 ? 'out' : i.stock_qty <= thr ? 'low' : '') : ''
-    return (
-      <button key={i.id} className={`pitem ${i.is_active ? '' : 'off'}`} onClick={() => add(i)}>
-        {cart[i.id] ? <span className="qb">{cart[i.id]}</span> : null}
-        {warn && <span className={`pstock ${warn}`}>{warn === 'out' ? 'Out' : `${i.stock_qty} left`}</span>}
-        <Img src={i.image_url} className="pthumb" />
-        <span className="pbody"><b>{i.name}</b><i>{rs(i.price_paise)}</i></span>
-      </button>
-    )
+    return <PosTile key={i.id} item={i} qty={cart[i.id] ?? 0} warn={warn} onAdd={add} />
   }
 
   const query = q.trim().toLowerCase()
@@ -201,6 +209,11 @@ export default function POS() {
       </div>
 
       <div className="panel">
+        {queue.list.length > 0 && <div className="qbanner" role="status">
+          <b>⚠ {queue.list.filter((x) => !x.error).length ? `${queue.list.filter((x) => !x.error).length} order(s) waiting to send: no connection` : 'An order could not be sent'}</b>
+          {queue.list.map((x) => <div key={x.key}><span>{x.label}{x.error ? ` · ${x.error}` : ''}</span>{x.error && <button type="button" onClick={() => queue.discard(x.key)}>Discard</button>}</div>)}
+          {queue.list.some((x) => !x.error) && <button type="button" className="qgo" onClick={() => void queue.flush()}>Send now</button>}
+        </div>}
         <div className="psearch">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
           <input placeholder="Search dish or category…" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -368,3 +381,16 @@ function AggregatorBox() {
     </div>
   )
 }
+
+
+/** One dish tile. Memoised: typing a phone number or changing the cart does not redraw the other ~100 tiles. */
+const PosTile = memo(function PosTile({ item: i, qty, warn, onAdd }: { item: DMenuItem; qty: number; warn: string; onAdd: (i: DMenuItem) => void }) {
+  return (
+    <button className={`pitem ${i.is_active ? '' : 'off'}`} onClick={() => onAdd(i)}>
+      {qty ? <span className="qb">{qty}</span> : null}
+      {warn && <span className={`pstock ${warn}`}>{warn === 'out' ? 'Out' : `${i.stock_qty} left`}</span>}
+      <Img src={i.image_url} className="pthumb" />
+      <span className="pbody"><b>{i.name}</b><i>{rs(i.price_paise)}</i></span>
+    </button>
+  )
+})

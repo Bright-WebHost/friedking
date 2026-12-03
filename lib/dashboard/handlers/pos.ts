@@ -33,17 +33,34 @@ async function popular(ctx: Ctx) {
   return ids.slice(0, 10)
 }
 
+const popularCache = new Map<string, { at: number; ids: string[] }>()
+async function popularCached(ctx: Ctx) {
+  const hit = popularCache.get(ctx.branch.id)
+  if (hit && Date.now() - hit.at < 10 * 60_000) return hit.ids
+  const ids = await popular(ctx)
+  popularCache.set(ctx.branch.id, { at: Date.now(), ids })
+  return ids
+}
+
 export const posHandler: Handler = {
   sections: ['pos'],
   async get(ctx, params) {
     // Phone box type-ahead: ?lookup=<digits> -> up to 6 saved contacts whose number contains them (3+ digits).
     if (params.has('lookup')) return { hits: await lookupByPhone(ctx, params.get('lookup') ?? '') }
     // Customers are not sent here any more: the phone box asks `lookup` as staff type (fast at any number of contacts).
-    const [menu, program, popularIds] = await Promise.all([loadMenu(ctx), loadProgram(ctx), popular(ctx)])
+    const [menu, program, popularIds] = await Promise.all([loadMenu(ctx), loadProgram(ctx), popularCached(ctx)])
     return { ...menu, program, popularIds }
   },
   actions: {
     async create(ctx, b) {
+      // A retry of the same order (slow network, lost answer) returns the first one instead of creating a second.
+      const clientKey = /^[0-9a-f-]{36}$/i.test(String(b.idempotencyKey ?? '')) ? `pos-${b.idempotencyKey}` : `pos-${crypto.randomUUID()}`
+      const already = async () => {
+        const { data } = await ctx.admin.from('orders').select('id, order_number, total_paise').eq('branch_id', ctx.branch.id).eq('idempotency_key', clientKey).maybeSingle()
+        return data ? { orderId: data.id as string, orderNumber: data.order_number as number, totalPaise: data.total_paise as number } : null
+      }
+      if (b.idempotencyKey) { const first = await already(); if (first) return first }
+
       // The number is optional: without one the order is "ORD <number>", no contact is saved and nothing is sent on WhatsApp.
       const rawPhone = str(b.phone, 20)
       const phone = rawPhone ? normalizePhone(rawPhone) : null
@@ -140,7 +157,7 @@ export const posHandler: Handler = {
 
       const now = new Date().toISOString()
       const total = Math.max(0, Math.round((totals.totalPaise - discountPaise - loyaltyDiscountPaise) / 100) * 100)
-      const order = check(await ctx.admin.from('orders').insert({
+      const inserted = await ctx.admin.from('orders').insert({
         branch_id: ctx.branch.id, customer_id: customerId, status: 'preparing', source: 'pos',
         subtotal_paise: totals.subtotalPaise, gst_paise: totals.gstPaise, total_paise: total,
         discount_paise: discountPaise, discount_reason: discountReason,
@@ -152,8 +169,10 @@ export const posHandler: Handler = {
         // A name typed without a number is kept on the order itself.
         special_instructions: !phone && name ? `Customer: ${name}` : null,
         ...(payNow ? { cash_collected: true, cash_amount_paise: total, cash_collected_at: now, payment_taken_by: ctx.staff.name } : {}),
-        idempotency_key: `pos-${crypto.randomUUID()}`,
-      }).select('id, order_number').single(), 'create the order')
+        idempotency_key: clientKey,
+      }).select('id, order_number').single()
+      if (inserted.error?.code === '23505') { const first = await already(); if (first) return first }
+      const order = check(inserted, 'create the order')
 
       const itemsRes = await ctx.admin.from('order_items').insert(lines.map((l) => ({
         order_id: order.id, menu_item_id: l.id, name_snapshot: l.name, unit_price_paise: l.pricePaise,
@@ -174,27 +193,30 @@ export const posHandler: Handler = {
         }
       }
 
-      const { error: stockError } = await ctx.admin.rpc('fk_order_stock', { p_order_id: order.id, p_sign: -1, p_staff: ctx.staff.name })
-      if (stockError) console.error('[dashboard] POS stock', stockError.message)
-
+      // Stock and the table's running total do not depend on each other: ask for both at once.
+      const [stockRes, tableRes] = await Promise.all([
+        ctx.admin.rpc('fk_order_stock', { p_order_id: order.id, p_sign: -1, p_staff: ctx.staff.name }),
+        sessionId ? ctx.admin.from('orders').select('total_paise').eq('table_session_id', sessionId).neq('status', 'cancelled') : Promise.resolve(null),
+      ])
+      if (stockRes.error) console.error('[dashboard] POS stock', stockRes.error.message)
       let tableRunningTotalPaise: number | null = null
-      if (sessionId) {
-        const { data: tableOrders, error: tableTotalError } = await ctx.admin.from('orders')
-          .select('total_paise').eq('table_session_id', sessionId).neq('status', 'cancelled')
-        if (tableTotalError) console.error('[dashboard] POS table total', tableTotalError.message)
-        else tableRunningTotalPaise = (tableOrders ?? []).reduce((sum, row) => sum + Number(row.total_paise ?? 0), 0)
+      if (tableRes) {
+        if (tableRes.error) console.error('[dashboard] POS table total', tableRes.error.message)
+        else tableRunningTotalPaise = (tableRes.data ?? []).reduce((sum, row) => sum + Number(row.total_paise ?? 0), 0)
       }
 
+      // The audit line is independent of the outbox events, so it runs alongside them. The two events stay in order (created, then accepted).
+      const auditing = audit(ctx, { orderId: order.id, orderNumber: order.order_number, action: 'pos_order', to: 'preparing', detail: `${type}${tableNumber ? ` · table ${tableNumber}` : ''} · by ${ctx.staff.name}` })
       // Nobody to message without a number, so an anonymous order writes no outbox event.
-      if (phone) await emitOrderEvent(ctx, order.id, 'order_created', {
-        orderNumber: order.order_number, branchName: ctx.branch.name, customerName: name || null, customerPhone: phone,
-        orderType: type, paymentMethod, deliveryAddress: type === 'delivery' ? address : null,
-        specialInstructions: null, source: 'pos', tableNumber,
-        items: lines.map((l) => ({ name: l.name, quantity: l.quantity, unitPricePaise: l.pricePaise })),
-        subtotalPaise: totals.subtotalPaise, gstPaise: totals.gstPaise, totalPaise: total,
-        ...(sessionId && tableHasPreviousRounds ? { customerNotification: { kind: 'table_round_added', windowOnly: true, tableNumber, roundTotalPaise: total, tableRunningTotalPaise } } : {}),
-      })
       if (phone) {
+        await emitOrderEvent(ctx, order.id, 'order_created', {
+          orderNumber: order.order_number, branchName: ctx.branch.name, customerName: name || null, customerPhone: phone,
+          orderType: type, paymentMethod, deliveryAddress: type === 'delivery' ? address : null,
+          specialInstructions: null, source: 'pos', tableNumber,
+          items: lines.map((l) => ({ name: l.name, quantity: l.quantity, unitPricePaise: l.pricePaise })),
+          subtotalPaise: totals.subtotalPaise, gstPaise: totals.gstPaise, totalPaise: total,
+          ...(sessionId && tableHasPreviousRounds ? { customerNotification: { kind: 'table_round_added', windowOnly: true, tableNumber, roundTotalPaise: total, tableRunningTotalPaise } } : {}),
+        })
         await emitOrderEvent(ctx, order.id, 'order_status_changed', {
           orderNumber: order.order_number,
           status: 'preparing',
@@ -204,7 +226,7 @@ export const posHandler: Handler = {
           customerNotification: { kind: 'accepted', receipt: !(sessionId && tableHasPreviousRounds), windowOnly: true },
         })
       }
-      await audit(ctx, { orderId: order.id, orderNumber: order.order_number, action: 'pos_order', to: 'preparing', detail: `${type}${tableNumber ? ` · table ${tableNumber}` : ''} · by ${ctx.staff.name}` })
+      await auditing
       return { orderId: order.id, orderNumber: order.order_number, totalPaise: total }
     },
   },

@@ -10,11 +10,17 @@ import { normalizePhone } from '@/lib/utils'
 
 // ---------------------------------------------------------------- API
 
-export class ApiError extends Error {}
+export class ApiError extends Error {
+  constructor(message: string, public status = 0) { super(message) }
+}
+/** The request never got an answer (offline, time-out). Different from ApiError, where the server answered with a refusal. */
+export class NetworkError extends Error {
+  constructor() { super('No connection. Check the internet and try again.') }
+}
 
 async function readBody(res: Response) {
   const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new ApiError(data.message ?? 'Something went wrong. Try again.')
+  if (!res.ok) throw new ApiError(data.message ?? 'Something went wrong. Try again.', res.status)
   return data
 }
 
@@ -32,8 +38,11 @@ export function makeApi(slug: string, onRead?: () => void) {
       return data
     },
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    post: async <T = any>(domain: string, action: string, body: Record<string, unknown> = {}): Promise<T> =>
-      readBody(await fetch(`${base}/${domain}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, action }) })),
+    post: async <T = any>(domain: string, action: string, body: Record<string, unknown> = {}, opts?: { timeoutMs?: number }): Promise<T> =>
+      readBody(await fetch(`${base}/${domain}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, action }),
+        ...(opts?.timeoutMs ? { signal: AbortSignal.timeout(opts.timeoutMs) } : {}),
+      }).catch(() => { throw new NetworkError() })),
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     form: async <T = any>(domain: string, action: string, form: FormData): Promise<T> => {
       form.set('action', action)
@@ -211,8 +220,10 @@ export function Empty({ icon, text }: { icon: string; text: string }) {
 }
 
 export function Img({ src, alt = '', className = '' }: { src: string | null | undefined; alt?: string; className?: string }) {
+  // Photos uploaded to storage can be several MB; ask Next to send a 384 px version instead (the menu's own /menu images are already small).
+  const small = src && /^https:\/\/[^/]+\.supabase\.(co|in)\//.test(src) ? `/_next/image?url=${encodeURIComponent(src)}&w=384&q=72` : src
   // eslint-disable-next-line @next/next/no-img-element
-  return src ? <img src={src} alt={alt} loading="lazy" className={className} /> : <img src="/brand/mark-red.png" alt="" className={`${className} ph`} />
+  return src ? <img src={small ?? src} alt={alt} loading="lazy" decoding="async" className={className} /> : <img src="/brand/mark-red.png" alt="" className={`${className} ph`} />
 }
 
 /**

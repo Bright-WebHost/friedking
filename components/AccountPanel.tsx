@@ -42,7 +42,7 @@ export default function AccountPanel({ account, branch, onClose, onChanged }: { 
           {!account.loggedIn ? (
             <>
               <p className="text-sm text-fk-muted">Log in with a WhatsApp OTP to see your past orders and save delivery addresses.</p>
-              <VerifyCard branch={branch} onChange={onVerify} />
+              <VerifyCard branch={branch} purpose="login" onChange={onVerify} />
             </>
           ) : (
             <>

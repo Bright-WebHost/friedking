@@ -117,11 +117,11 @@ export default function Orders() {
           {o.discount_paise > 0 && <span className="tag disc">Disc {rs(o.discount_paise)}</span>}
           <Age o={o} />
         </div>
-        {col === 'prep' && <Slide confirm label={o.order_type === 'delivery' ? 'Tap: out for delivery' : 'Tap: ready'} color="#1a5fa8" onDone={() =>
+        {col === 'prep' && <Slide label={o.order_type === 'delivery' ? 'Tap: out for delivery' : 'Tap: ready'} color="#1a5fa8" onDone={() =>
           o.order_type === 'delivery' && !o.rider_id
             ? new Promise((res) => act.assignRider(o, () => void act.setStatus(o, 'ready').then(res)))
             : act.setStatus(o, 'ready')} />}
-        {col === 'ready' && <Slide confirm label="Tap: done" color="#5b3fbf" onDone={() => act.setStatus(o, 'delivered')} />}
+        {col === 'ready' && <Slide label="Tap: done" color="#5b3fbf" onDone={() => act.setStatus(o, 'delivered')} />}
         {col === 'dine' && (o.status === 'pending'
           ? <div className="money due">Waiting for accept</div>
           : <button className="donebtn" onClick={() => act.markDone(o)}>✓ Mark done</button>)}

@@ -78,7 +78,12 @@ export default function Analytics() {
   const spenders = [...byPhone.entries()].map(([p, l]) => ({ phone: p, name: custByPhone.get(p)?.name ?? l[0].customer?.name ?? null, orders: l.length, amt: l.reduce((s, o) => s + o.total_paise, 0) })).sort((a, x) => x.amt - a.amt).slice(0, 8)
 
   const pie = (() => {
-    const d = TYPES.map(([k, l, c]) => ({ l, c, n: live.filter((o) => o.order_type === k).length }))
+    // Zomato / Swiggy entries count as orders here so the chart shows how many came from the apps.
+    const d = [
+      ...TYPES.map(([k, l, c]) => ({ l, c, n: live.filter((o) => o.order_type === k).length })),
+      { l: 'Zomato', c: '#e23744', n: platformCount('zomato') },
+      { l: 'Swiggy', c: '#fc8019', n: platformCount('swiggy') },
+    ]
     const tot = d.reduce((s, x) => s + x.n, 0)
     if (!tot) return <Empty icon="🍽️" text="No orders in this range" />
     let a0 = -Math.PI / 2
@@ -109,7 +114,7 @@ export default function Analytics() {
         <button className="btn sm ghost" style={{ marginBottom: 16 }} onClick={() => setModal(<ShiftClose orders={data.orders} sales={data.sales} onClose={() => setModal(null)} />)}>📋 Shift Close Report</button></div>
       <div className="ov-card"><h4>Overview</h4><div className="ov-pills">
         <div className="ovpill teal"><b>{rs(revenue)}</b><span>Revenue</span></div>
-        <div className="ovpill blue"><b>{live.length}</b><span>Orders</span></div>
+        <div className="ovpill blue"><b>{live.length + platformSales.length}</b><span>Orders{platformSales.length ? ' (incl. Zomato / Swiggy)' : ''}</span></div>
         <div className="ovpill orange"><b>{rs(avg)}</b><span>Avg Order</span></div>
         <div className="ovpill zomato"><b>{rs(platformTotal('zomato'))}</b><span>Zomato · {platformCount('zomato')} order{platformCount('zomato') === 1 ? '' : 's'}</span></div>
         <div className="ovpill swiggy"><b>{rs(platformTotal('swiggy'))}</b><span>Swiggy · {platformCount('swiggy')} order{platformCount('swiggy') === 1 ? '' : 's'}</span></div>

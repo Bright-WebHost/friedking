@@ -21,7 +21,7 @@ async function json(res: Response) {
  * Reports { enabled, secret, verified } to the parent. enabled=false means verification is not installed yet
  * (the parent falls back to the plain phone field).
  */
-export default function VerifyCard({ onChange, linkToken, fixedMasked, useSession, branch }: {
+export default function VerifyCard({ onChange, linkToken, fixedMasked, useSession, branch, purpose }: {
   onChange: (s: VerifyState) => void
   /** Number is decided by the WhatsApp link: nothing to type. */
   linkToken?: string | null
@@ -31,6 +31,8 @@ export default function VerifyCard({ onChange, linkToken, fixedMasked, useSessio
   useSession?: boolean
   /** Branch slug: each branch has its own WhatsApp number and its own verification settings. */
   branch?: string | null
+  /** 'login' = the profile login, which keeps its OTP even when the branch skips verification at checkout. */
+  purpose?: 'login'
 }) {
   const [caps, setCaps] = useState<Caps | null>(null)
   const [method, setMethod] = useState<Method>('otp')
@@ -49,7 +51,7 @@ export default function VerifyCard({ onChange, linkToken, fixedMasked, useSessio
   const report = useRef(onChange)
   report.current = onChange
   const fixed = !!(linkToken || (useSession && fixedMasked))
-  const branchQ = branch ? `?branch=${encodeURIComponent(branch)}` : ''
+  const branchQ = `?${[branch ? `branch=${encodeURIComponent(branch)}` : '', purpose ? `purpose=${purpose}` : ''].filter(Boolean).join('&')}`.replace(/^\?$/, '')
 
   useEffect(() => {
     let live = true

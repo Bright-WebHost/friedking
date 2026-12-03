@@ -1148,3 +1148,9 @@
 .fkd .catrail .ct { background: rgba(255,255,255,.25); color: #fff; }
 .fkd .catrail button[aria-pressed="true"] { background: #fff; color: var(--red); }
 .fkd .catrail button[aria-pressed="true"] .ct { background: var(--red); color: #fff; }
+
+/* POS: orders waiting to be sent (no connection) */
+.fkd .qbanner { background: #fff4e0; border: 1.5px solid #f0b34a; border-radius: 12px; padding: 9px 12px; margin-bottom: 10px; font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
+.fkd .qbanner > div { display: flex; justify-content: space-between; gap: 10px; color: #7a4b00; }
+.fkd .qbanner button { color: var(--red); font-weight: 800; }
+.fkd .qbanner .qgo { align-self: flex-start; background: var(--red); color: #fff; padding: 6px 14px; border-radius: 8px; }
