@@ -221,9 +221,9 @@ export function Empty({ icon, text }: { icon: string; text: string }) {
 
 export function Img({ src, alt = '', className = '' }: { src: string | null | undefined; alt?: string; className?: string }) {
   // Photos uploaded to storage can be several MB; ask Next to send a 384 px version instead (the menu's own /menu images are already small).
-  const small = src && /^https:\/\/[^/]+\.supabase\.(co|in)\//.test(src) ? `/_next/image?url=${encodeURIComponent(src)}&w=384&q=72` : src
+  const small = src && /^https:\/\/[^/]+\.supabase\.(co|in)\//.test(src) ? `/_next/image?url=${encodeURIComponent(src)}&w=384&q=75` : src
   // eslint-disable-next-line @next/next/no-img-element
-  return src ? <img src={small ?? src} alt={alt} loading="lazy" decoding="async" className={className} /> : <img src="/brand/mark-red.png" alt="" className={`${className} ph`} />
+  return src ? <img src={small ?? src} alt={alt} loading="lazy" decoding="async" className={className} onError={(e) => { if (small && e.currentTarget.src !== src) e.currentTarget.src = src }} /> : <img src="/brand/mark-red.png" alt="" className={`${className} ph`} />
 }
 
 /**
