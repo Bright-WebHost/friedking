@@ -153,7 +153,8 @@ export default function SuperAdminPage() {
       <main className="flex min-h-screen items-center justify-center bg-zinc-950 p-4">
         <form onSubmit={signIn} className="w-full max-w-sm space-y-4 rounded-3xl bg-white p-7 shadow-2xl">
           <div>
-            <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-red-600 text-lg font-black text-white">FK</div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/brand/logo-red.png" alt="Fried King" className="mb-4 h-14 w-auto" />
             <h1 className="text-xl font-extrabold text-zinc-900">Super Admin</h1>
             <p className="mt-1 text-xs text-zinc-500">Sign in with your Platform Admin account.</p>
           </div>
@@ -180,12 +181,10 @@ export default function SuperAdminPage() {
       <aside
         className={`${navOpen ? 'block' : 'hidden'} fixed inset-0 z-40 bg-zinc-950 p-4 text-zinc-300 lg:sticky lg:top-0 lg:z-10 lg:block lg:h-screen lg:overflow-y-auto`}
       >
-        <div className="flex items-center gap-3 px-2 py-2">
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-red-600 text-sm font-black text-white">FK</span>
-          <div>
-            <div className="text-sm font-extrabold text-white">Fried King</div>
-            <div className="text-[11px] text-zinc-500">Super Admin</div>
-          </div>
+        <div className="px-2 py-2">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/brand/logo-white.png" alt="Fried King" className="h-12 w-auto" />
+          <div className="mt-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Super Admin</div>
         </div>
         <nav className="mt-6 space-y-1">
           {TABS.map((t) => (
