@@ -6,7 +6,7 @@ import type { DOrder } from '@/lib/dashboard/types'
 import { buildOrderCards, type BoardOrder } from '@/lib/dashboard/orderCards'
 import { isBoss } from '@/lib/dashboard/access'
 import {
-  customerName, ist, Loading, phoneShort, RangeChips, rangeBounds, rs, Slide, statusLabel, useDash, useHideSales, useIsMobile, useLoad, usePoll, useTick, type Range,
+  customerName, inBounds, ist, Loading, phoneShort, RangeChips, rangeBounds, rs, Slide, statusLabel, useDash, useHideSales, useIsMobile, useLoad, usePoll, useTick, type Range,
 } from '../kit'
 import { Age, canEdit, LineItems, PayTag, SourceTag, StaffTag, TypeTag, useOrderActions } from './orderParts'
 import { TableRail, useFloor } from './Tables'
@@ -25,16 +25,22 @@ export default function Orders() {
 
   const { data, error, loading, reload } = useLoad(async () => {
     const b = rangeBounds(range)
-    const r = await api.get<{ orders: DOrder[]; serverTime: string }>('orders', { since: range === 'all' ? null : new Date(b.start).toISOString(), until: range === 'yesterday' ? new Date(b.end).toISOString() : null })
+    const [r, agg] = await Promise.all([
+      api.get<{ orders: DOrder[]; serverTime: string }>('orders', { since: range === 'all' ? null : new Date(b.start).toISOString(), until: range === 'yesterday' ? new Date(b.end).toISOString() : null }),
+      // Zomato / Swiggy amounts typed at the POS count as revenue for their day. Never blocks the page.
+      api.get<{ sales: Array<{ amount_paise: number; sale_date: string }> }>('aggregators').catch(() => ({ sales: [] })),
+    ])
     updated(new Date())
-    return r.orders
+    const appPaise = agg.sales.filter((x) => range === 'all' || inBounds(`${x.sale_date}T00:00:00+05:30`, b)).reduce((s, x) => s + x.amount_paise, 0)
+    return { orders: r.orders, appPaise }
   }, [range, api])
   usePoll(reload, 30000) // new orders refresh it at once through NewOrderAlert
   const floor = useFloor()
   const reloadAll = () => { void reload(); void floor.reload() }
   const act = useOrderActions(reloadAll)
 
-  const orders = useMemo(() => data ?? [], [data])
+  const orders = useMemo(() => data?.orders ?? [], [data])
+  const appPaise = data?.appPaise ?? 0
   const boardOrders = useMemo(() => {
     const byId = new Map(orders.map((o) => [o.id, o]))
     // An open table may have started before midnight. Keep its complete tab on today's board.
@@ -46,7 +52,7 @@ export default function Orders() {
   const live = orders
   const cancelled = live.filter((o) => o.status === 'cancelled')
   const valid = live.filter((o) => o.status !== 'cancelled')
-  const revenue = valid.reduce((s, o) => s + o.total_paise, 0)
+  const revenue = valid.reduce((s, o) => s + o.total_paise, 0) + appPaise
   const cashDue = valid.filter((o) => !o.cash_collected && ['preparing', 'ready', 'delivered'].includes(o.status)).reduce((s, o) => s + o.total_paise, 0)
 
   if (loading && !data) return <Loading />
