@@ -34,7 +34,7 @@ export default function Orders() {
     const appPaise = agg.sales.filter((x) => range === 'all' || inBounds(`${x.sale_date}T00:00:00+05:30`, b)).reduce((s, x) => s + x.amount_paise, 0)
     return { orders: r.orders, appPaise }
   }, [range, api])
-  usePoll(reload, 30000) // new orders refresh it at once through NewOrderAlert
+  usePoll(reload, 60000) // Realtime + NewOrderAlert refresh immediately on order changes; 60 s fallback
   const floor = useFloor()
   const reloadAll = () => { void reload(); void floor.reload() }
   const act = useOrderActions(reloadAll)

@@ -14,9 +14,9 @@ export interface StaffContext {
   role: StaffRole
 }
 
-// A verified sign-in is remembered for 45 s per access token. The dashboard polls every few seconds, and without this
-// every poll paid for an Auth round trip plus a staff lookup before doing any real work.
-const TTL_MS = 45_000
+// A verified sign-in is remembered for 5 min per access token so dashboard polls and refreshes don't pay for an
+// Auth round trip plus a staff lookup on every cycle.
+const TTL_MS = 5 * 60_000
 const seen = new Map<string, { at: number; ctx: StaffContext }>()
 
 export async function getStaffContext(branch?: string | null): Promise<StaffContext | null> {

@@ -2,6 +2,7 @@
 
 /* Oceana's acceptance popup: rings until a new order is accepted (prep time + slide) or declined (reason + slide). */
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { createClient } from '@/lib/supabase/client'
 import type { DOrder } from '@/lib/dashboard/types'
 import { customerName, ist, phoneShort, printReceipt, rs, Slide, typeLabel, useDash } from './kit'
 
@@ -9,7 +10,7 @@ const PREP = [10, 15, 20, 30, 45]
 const REASONS = ['Item unavailable', 'Kitchen full', 'Outside delivery area', 'Closing soon']
 
 export default function NewOrderAlert({ onNew, sirenBeat }: { onNew: (o: DOrder) => void; sirenBeat: () => void }) {
-  const { api, busy, toast, branch, settings } = useDash()
+  const { api, busy, toast, branch, settings, slug } = useDash()
   const [queue, setQueue] = useState<DOrder[]>([])
   const [prep, setPrep] = useState(20)
   const [pane, setPane] = useState<'accept' | 'decline'>('accept')
@@ -20,7 +21,7 @@ export default function NewOrderAlert({ onNew, sirenBeat }: { onNew: (o: DOrder)
   onNewRef.current = onNew
 
   const inflight = useRef(false)
-  const poll = useCallback(async () => {
+  const poll = useCallback(async (fromOrdersChanged = false) => {
     if (document.hidden || inflight.current) return
     inflight.current = true
     try {
@@ -30,24 +31,39 @@ export default function NewOrderAlert({ onNew, sirenBeat }: { onNew: (o: DOrder)
       seen.current ??= new Set()
       let arrived = false
       for (const o of pending) if (!seen.current.has(o.id)) { seen.current.add(o.id); if (!first) { arrived = true; onNewRef.current(o) } }
-      // The board and tables refresh only every 30 s; a new order (or one accepted on another screen) refreshes them now.
+      // The board and tables refresh on a 60 s fallback; a new order (or one accepted on another screen) refreshes them now.
       const ids = pending.map((o) => o.id).join(',')
       const changed = lastIds.current !== null && lastIds.current !== ids
       lastIds.current = ids
       setQueue(pending)
-      if (arrived || changed) window.dispatchEvent(new Event('fk-orders-changed'))
+      if (!fromOrdersChanged && (arrived || changed)) window.dispatchEvent(new Event('fk-orders-changed'))
     } catch { /* next poll retries */ } finally { inflight.current = false }
   }, [api])
 
   useEffect(() => {
     void poll()
-    const t = window.setInterval(() => { if (busy.current === 0 || queue.length) void poll() }, 4000)
+    // 60 s fallback poll in case the Realtime WebSocket drops on a kitchen tablet; Realtime handles instant delivery.
+    const t = window.setInterval(() => { if (busy.current === 0 || queue.length) void poll() }, 60000)
     const r = () => void poll()
+    const onChanged = () => void poll(true)
     window.addEventListener('fk-refresh', r)
-    window.addEventListener('fk-orders-changed', r)
+    window.addEventListener('fk-orders-changed', onChanged)
     document.addEventListener('visibilitychange', r)
-    return () => { window.clearInterval(t); window.removeEventListener('fk-refresh', r); window.removeEventListener('fk-orders-changed', r); document.removeEventListener('visibilitychange', r) }
+    return () => { window.clearInterval(t); window.removeEventListener('fk-refresh', r); window.removeEventListener('fk-orders-changed', onChanged); document.removeEventListener('visibilitychange', r) }
   }, [poll, busy, queue.length])
+
+  useEffect(() => {
+    const supabase = createClient(slug)
+    const ch = supabase
+      .channel(`fk-orders-${branch.id}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'orders', filter: `branch_id=eq.${branch.id}` },
+        () => { window.dispatchEvent(new Event('fk-orders-changed')) },
+      )
+      .subscribe()
+    return () => { void supabase.removeChannel(ch) }
+  }, [slug, branch.id])
 
   const current = queue[0]
   // Siren while the popup is open.

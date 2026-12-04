@@ -25,7 +25,7 @@ export function useFloor() {
     updated(new Date())
     return t
   }, [api])
-  usePoll(reload, 30000) // new orders refresh it at once through NewOrderAlert
+  usePoll(reload, 60000) // Realtime + NewOrderAlert refresh immediately on order changes; 60 s fallback
   const close = () => setModal(null)
 
   const sessionOf = (t: DTable) => data?.sessions.find((s) => s.table_id === t.id)

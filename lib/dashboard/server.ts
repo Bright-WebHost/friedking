@@ -31,7 +31,7 @@ export function clearBranchCache() { branchCache.clear() }
 
 async function findBranch(admin: Ctx['admin'], slug: string) {
   const hit = branchCache.get(slug)
-  if (hit && Date.now() - hit.at < 60_000) return hit.branch
+  if (hit && Date.now() - hit.at < 10 * 60_000) return hit.branch
   const { data: branch, error } = await admin
     .from('branches')
     .select('id, name, slug, address, phone, opens_at, closes_at')
