@@ -13,7 +13,6 @@ const SUPER_SETTING_KEYS = [
   'gstin',
   'shift_report_enabled',
   'shift_report_time',
-  'blast_monthly_limit',
 ] as const
 
 type SuperSettingKey = (typeof SUPER_SETTING_KEYS)[number]
@@ -36,10 +35,6 @@ function checkSetting(key: SuperSettingKey, value: string): string | null {
     case 'gst_percent': {
       const n = Number(value)
       return value !== '' && Number.isFinite(n) && n >= 0 && n <= 100 ? null : 'GST % must be between 0 and 100'
-    }
-    case 'blast_monthly_limit': {
-      const n = Number(value)
-      return Number.isInteger(n) && n >= 0 ? null : 'Blast limit must be a whole number'
     }
     default:
       return null

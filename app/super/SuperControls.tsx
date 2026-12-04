@@ -191,10 +191,9 @@ export default function SuperControls({ onToast }: { onToast: (msg: string) => v
               <Field label="Discount passcode" value={draft.discount_passcode} onChange={(v) => set('discount_passcode', v)} secret hint="Needed to apply a discount in POS." />
             </Group>
 
-            <Group title="Reports &amp; messaging">
+            <Group title="Reports">
               <Toggle label="Daily shift report on WhatsApp" hint="Sends the closing report image to the owner." on={draft.shift_report_enabled === 'true'} onChange={(v) => set('shift_report_enabled', v ? 'true' : 'false')} />
               <Field label="Shift report time (IST)" value={draft.shift_report_time} onChange={(v) => set('shift_report_time', v)} placeholder="23:45" hint="HH:MM, 24 hour" />
-              <Field label="Monthly blast limit" value={draft.blast_monthly_limit} onChange={(v) => set('blast_monthly_limit', v)} inputMode="numeric" hint="WhatsApp promotional messages per month." />
             </Group>
           </form>
         )}
