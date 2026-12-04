@@ -80,6 +80,17 @@ export function Delta({ value, suffix = '' }: { value: number | null; suffix?: s
   )
 }
 
+/** Tile colours match the staff dashboard's Analytics tiles (dashboard.css .stat.r / .b / .o / .g / .p). */
+const KPI_TONES = {
+  default: { box: 'bg-white border-zinc-200/80', label: 'text-zinc-500', value: 'text-zinc-900', spark: '#ec1c23' },
+  red: { box: 'bg-[#fff1f1] border-[#f5c2c6]', label: 'text-[#c0392b]', value: 'text-[#ec1c23]', spark: '#ec1c23' },
+  blue: { box: 'bg-[#eaf3ff] border-[#bfd8f5]', label: 'text-[#1a5fa8]', value: 'text-[#1a5fa8]', spark: '#1a5fa8' },
+  amber: { box: 'bg-[#fff6e6] border-[#f3dfb0]', label: 'text-[#9a6b00]', value: 'text-[#b8730b]', spark: '#b8730b' },
+  green: { box: 'bg-[#eaf8ef] border-[#bee5cc]', label: 'text-[#1f8a4c]', value: 'text-[#1f8a4c]', spark: '#1f8a4c' },
+  purple: { box: 'bg-[#f2eeff] border-[#d3c7f5]', label: 'text-[#5b3fbf]', value: 'text-[#5b3fbf]', spark: '#5b3fbf' },
+} as const
+export type KpiTone = keyof typeof KPI_TONES
+
 export function Kpi({
   label,
   value,
@@ -93,21 +104,20 @@ export function Kpi({
   sub?: string
   delta?: number | null
   spark?: number[]
-  tone?: 'default' | 'alert' | 'good'
+  tone?: KpiTone
 }) {
-  const ring =
-    tone === 'alert' ? 'border-red-300 bg-red-50/60' : tone === 'good' ? 'border-emerald-200 bg-emerald-50/40' : 'border-zinc-200/80 bg-white'
+  const t = KPI_TONES[tone]
   return (
-    <div className={`relative overflow-hidden rounded-2xl border p-4 shadow-[0_1px_2px_rgba(0,0,0,.04)] ${ring}`}>
+    <div className={`relative overflow-hidden rounded-2xl border p-5 shadow-[0_1px_3px_rgba(16,21,28,.05)] transition hover:-translate-y-0.5 hover:shadow-[0_8px_22px_rgba(28,20,20,.09)] ${t.box}`}>
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">{label}</span>
+        <span className={`text-[11px] font-extrabold uppercase tracking-[1.2px] ${t.label}`}>{label}</span>
         {delta !== undefined && <Delta value={delta} />}
       </div>
-      <div className="mt-1.5 text-2xl font-extrabold tracking-tight text-zinc-900">{value}</div>
-      {sub && <div className="mt-0.5 text-xs text-zinc-500">{sub}</div>}
+      <div className={`mt-2.5 text-[32px] font-extrabold leading-none tracking-tight ${t.value}`}>{value}</div>
+      {sub && <div className={`mt-2 text-xs ${t.label} opacity-80`}>{sub}</div>}
       {spark && spark.length > 1 && (
-        <div className="pointer-events-none absolute bottom-2 right-3 opacity-80">
-          <Spark data={spark} />
+        <div className="pointer-events-none absolute right-4 top-[52px] opacity-70">
+          <Spark data={spark} color={t.spark} />
         </div>
       )}
     </div>

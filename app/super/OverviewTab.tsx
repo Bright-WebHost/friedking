@@ -55,23 +55,18 @@ export default function OverviewTab({
 
   return (
     <div className="space-y-6">
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Kpi
           label="Revenue"
+          tone="red"
           value={rs(t.revenue)}
           sub={t.aggregator > 0 ? `incl. ${rs(t.aggregator)} Zomato/Swiggy` : 'Own orders'}
           delta={showDelta ? pct(t.today, t.yesterday) : undefined}
           spark={spark}
         />
-        <Kpi label="Net after expenses" value={rs(t.net)} sub={`Expenses ${rs(t.expenses)}`} tone={t.net < 0 ? 'alert' : 'default'} />
-        <Kpi label="Orders" value={String(t.orders)} sub={`${t.cancelled} cancelled`} />
-        <Kpi label="Avg order value" value={rs(t.aov)} sub="Own orders only" />
-        <Kpi
-          label="Cancel rate"
-          value={`${t.cancelRate.toFixed(1)}%`}
-          sub={t.cancelRate > 8 ? 'Higher than usual, check outlets' : 'Healthy'}
-          tone={t.cancelRate > 8 ? 'alert' : 'default'}
-        />
+        <Kpi label="Net after expenses" tone={t.net < 0 ? 'red' : 'green'} value={rs(t.net)} sub={`Expenses ${rs(t.expenses)}`} />
+        <Kpi label="Orders" tone="blue" value={String(t.orders)} sub={`${t.cancelled} cancelled`} />
+        <Kpi label="Avg order value" tone="amber" value={rs(t.aov)} sub="Own orders only" />
       </section>
 
       {/* Outlet cards */}
@@ -143,9 +138,7 @@ export default function OverviewTab({
                   <span className={s.net >= 0 ? 'font-semibold text-emerald-700' : 'font-semibold text-red-600'}>
                     Net {rs(s.net)}
                   </span>
-                  <span className={s.cancelRate > 8 ? 'font-semibold text-red-600' : 'text-zinc-500'}>
-                    {s.cancelled} cancelled ({s.cancelRate.toFixed(0)}%)
-                  </span>
+                  <span className="text-zinc-500">{s.cancelled} cancelled</span>
                   <Link href={`/dashboard/${s.branch.slug}/orders`} className="font-semibold text-red-600 hover:underline">
                     Open →
                   </Link>
@@ -206,8 +199,7 @@ export default function OverviewTab({
                   <th className="py-2 pr-3 text-right">AOV</th>
                   <th className="py-2 pr-3 text-right">Revenue</th>
                   <th className="py-2 pr-3 text-right">Expenses</th>
-                  <th className="py-2 pr-3 text-right">Net</th>
-                  <th className="py-2 text-right">Cancel</th>
+                  <th className="py-2 text-right">Net</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-100">
@@ -219,10 +211,7 @@ export default function OverviewTab({
                     <td className="py-3 pr-3 text-right text-zinc-600">{rs(s.aov)}</td>
                     <td className="py-3 pr-3 text-right font-semibold">{rs(s.revenue)}</td>
                     <td className="py-3 pr-3 text-right text-zinc-600">{rs(s.expenses)}</td>
-                    <td className={`py-3 pr-3 text-right font-semibold ${s.net >= 0 ? 'text-emerald-700' : 'text-red-600'}`}>{rs(s.net)}</td>
-                    <td className={`py-3 text-right ${s.cancelRate > 8 ? 'font-semibold text-red-600' : 'text-zinc-600'}`}>
-                      {s.cancelRate.toFixed(1)}%
-                    </td>
+                    <td className={`py-3 text-right font-semibold ${s.net >= 0 ? 'text-emerald-700' : 'text-red-600'}`}>{rs(s.net)}</td>
                   </tr>
                 ))}
               </tbody>
