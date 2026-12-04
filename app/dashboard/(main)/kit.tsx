@@ -456,7 +456,7 @@ function billMarkup(o: DOrder, branch: DBranch, settings: Record<SettingKey, str
   return `<section class="bill">
     <img class="logo" src="/brand/logo-red.png" alt="Fried King">
     <div class="brand">${esc(branchName)}</div><div class="phone">Mob no: ${esc(phone)}</div>
-    <hr class="line"><div>Name: ${esc(customerName(o))}</div><hr class="line">
+    <hr class="line"><div>Name: ${esc(customerName(o))}</div>${o.customer?.phone ? `<div>Phone: ${esc(phoneShort(o.customer.phone))}</div>` : ''}${o.delivery_address ? `<div>Address: ${esc(o.delivery_address)}</div>` : ''}<hr class="line">
     <div class="meta"><div>Date: ${date.day}<br>${date.time}</div><div class="right b">${esc(printType(o.order_type))}<br>Bill No.: ${o.order_number}</div>
       <div>Cashier: ${esc(o.taken_by || 'biller')}<br><span class="b">Token No.: ${o.token_number ?? '—'}</span></div>
       ${o.table_number ? `<div class="right">Table: ${o.table_number}</div>` : '<div></div>'}</div>
