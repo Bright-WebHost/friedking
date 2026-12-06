@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { activeLimit } from '@/lib/itemLimits'
 import type { Branch, MenuCategory, MenuItem } from '@/lib/types'
 
 export const dynamic = 'force-dynamic'
@@ -36,20 +37,20 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ message: 'Branch not found' }, { status: 404, headers: noStore })
   }
 
-  const [catRes, itemRes] = await Promise.all([
+  const itemQuery = (cols: string) =>
+    supabase.from('menu_items').select(cols).eq('branch_id', b.id).eq('is_active', true).order('sort_order', { ascending: true })
+  const baseCols = 'id, name, description, price_paise, image_url, is_veg, category_id, featured'
+  const [catRes, itemRes0] = await Promise.all([
     supabase
       .from('menu_categories')
       .select('id, name')
       .eq('branch_id', b.id)
       .eq('is_active', true)
       .order('sort_order', { ascending: true }),
-    supabase
-      .from('menu_items')
-      .select('id, name, description, price_paise, image_url, is_veg, category_id, featured')
-      .eq('branch_id', b.id)
-      .eq('is_active', true)
-      .order('sort_order', { ascending: true }),
+    itemQuery(`${baseCols}, limit_per_customer, limit_on`),
   ])
+  // Before friedking_item_purchase_limit.sql is run the limit columns do not exist: read the menu without them.
+  const itemRes = itemRes0.error ? await itemQuery(baseCols) : itemRes0
 
   if (catRes.error || itemRes.error) {
     console.error('[GET /api/menu]', catRes.error?.message ?? itemRes.error?.message)
@@ -66,7 +67,7 @@ export async function GET(req: NextRequest) {
     closesAt: b.closes_at,
   }
 
-  const items: MenuItem[] = (itemRes.data ?? []).map((i) => ({
+  const items: MenuItem[] = ((itemRes.data ?? []) as unknown as Array<Record<string, any>>).map((i) => ({
     id: i.id,
     name: i.name,
     description: i.description,
@@ -75,6 +76,7 @@ export async function GET(req: NextRequest) {
     isVeg: i.is_veg,
     categoryId: i.category_id,
     featured: i.featured === true,
+    ...(activeLimit(i) ? { maxPerOrder: activeLimit(i)! } : {}),
   }))
 
   // Hide categories that have no active items.

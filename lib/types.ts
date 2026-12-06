@@ -28,6 +28,8 @@ export interface MenuItem {
   categoryId: string
   /** Pinned in Dashboard > Menu: shown in the Recommended section of the customer menu */
   featured?: boolean
+  /** Set only while a per-customer limit applies today (launch offers): max quantity per order. */
+  maxPerOrder?: number
 }
 
 export interface CartItem {

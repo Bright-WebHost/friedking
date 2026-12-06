@@ -7,6 +7,7 @@ import { isSecondaryBranch } from '@/lib/supabase/project'
 import { getCustomerPhone } from '@/lib/customer/session'
 import { loyaltyOffer } from '@/lib/loyalty'
 import { isOpenNow } from '@/lib/hours'
+import { activeLimit, istToday } from '@/lib/itemLimits'
 import { calcTotals, formatTime, normalizePhone } from '@/lib/utils'
 import type { PlaceOrderPayload, PlacedOrder } from '@/lib/types'
 
@@ -208,6 +209,33 @@ export async function POST(req: NextRequest) {
       .select('id')
       .single()
     if (custErr || !customer) throw new Error(custErr?.message ?? 'customer upsert failed')
+
+    // Per-customer item limits (launch offers, friedking_item_purchase_limit.sql). Skipped quietly if the columns are not there yet.
+    {
+      const { data: lim, error: limErr } = await supabase
+        .from('menu_items')
+        .select('id, name, limit_per_customer, limit_on')
+        .in('id', lines.map((l) => l.id))
+        .not('limit_per_customer', 'is', null)
+      const limited = limErr ? [] : (lim ?? []).flatMap((r) => { const n = activeLimit(r); return n ? [{ id: r.id as string, name: r.name as string, max: n }] : [] })
+      if (limited.length) {
+        const dayStart = new Date(new Date(`${istToday()}T00:00:00+05:30`).getTime()).toISOString()
+        const { data: prior } = await supabase
+          .from('order_items')
+          .select('menu_item_id, quantity, orders!inner(customer_id, status, created_at)')
+          .in('menu_item_id', limited.map((l) => l.id))
+          .eq('orders.customer_id', customer.id)
+          .gte('orders.created_at', dayStart)
+          .not('orders.status', 'in', '(cancelled,draft)')
+        const had = new Map<string, number>()
+        for (const r of prior ?? []) had.set(r.menu_item_id as string, (had.get(r.menu_item_id as string) ?? 0) + (r.quantity as number))
+        for (const l of limited) {
+          const want = qtyById.get(l.id) ?? 0
+          if (want > l.max) return bad(`${l.name} is limited to ${l.max} per customer.`, 409)
+          if ((had.get(l.id) ?? 0) + want > l.max) return bad(`You have already ordered ${l.name} today. It is limited to ${l.max} per customer.`, 409)
+        }
+      }
+    }
 
     const { data: order, error: orderErr } = await supabase
       .from('orders')

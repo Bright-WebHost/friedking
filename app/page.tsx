@@ -157,7 +157,7 @@ export default function CustomerPage() {
         const byId = new Map<string, MenuItem>(data.items.map((i: MenuItem) => [i.id, i]))
         restored = saved.flatMap((s) => {
           const item = byId.get(s.id)
-          return item && s.q > 0 ? [{ item, quantity: s.q }] : []
+          return item && s.q > 0 ? [{ item, quantity: item.maxPerOrder ? Math.min(s.q, item.maxPerOrder) : s.q }] : []
         })
       } catch { /* storage unavailable */ }
       setCart(restored)
@@ -235,7 +235,7 @@ export default function CustomerPage() {
       if (!existing) return delta > 0 ? [...prev, { item, quantity: delta, specialNote: '' }] : prev
       const next = existing.quantity + delta
       if (next <= 0) return prev.filter((c) => c.item.id !== item.id)
-      if (next > 50) return prev
+      if (next > 50 || (item.maxPerOrder && next > item.maxPerOrder)) return prev
       return prev.map((c) => (c.item.id === item.id ? { ...c, quantity: next } : c))
     })
   }
@@ -1180,6 +1180,11 @@ function ProductCard({
 
         <h3 className={`mb-1 line-clamp-2 text-[14px] font-extrabold leading-snug tracking-tight ${compact ? '' : 'min-h-[36px]'}`}>{item.name}</h3>
         {item.description && <p className="mb-2 line-clamp-2 text-[11px] font-medium leading-snug text-fk-muted">{item.description}</p>}
+        {item.maxPerOrder && (
+          <p className="mb-2 inline-block self-start rounded bg-red-50 px-1.5 py-0.5 text-[10.5px] font-bold text-fk-red">
+            Limit {item.maxPerOrder} per customer today
+          </p>
+        )}
 
         {qty > 0 && (
           <label className="mt-1 block" onClick={(event) => event.stopPropagation()}>
