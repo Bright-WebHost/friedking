@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { activeLimit } from '@/lib/itemLimits'
+import { isOfferItem, loadOfferOnly } from '@/lib/offerOnly'
 import type { Branch, MenuCategory, MenuItem } from '@/lib/types'
 
 export const dynamic = 'force-dynamic'
@@ -67,6 +68,7 @@ export async function GET(req: NextRequest) {
     closesAt: b.closes_at,
   }
 
+  const offerOnly = await loadOfferOnly(supabase, b.id)
   const items: MenuItem[] = ((itemRes.data ?? []) as unknown as Array<Record<string, any>>).map((i) => ({
     id: i.id,
     name: i.name,
@@ -77,7 +79,7 @@ export async function GET(req: NextRequest) {
     categoryId: i.category_id,
     featured: i.featured === true,
     ...(activeLimit(i) ? { maxPerOrder: activeLimit(i)! } : {}),
-  }))
+  })).filter((i) => !offerOnly || isOfferItem(i.name, offerOnly))
 
   // Hide categories that have no active items.
   const used = new Set(items.map((i) => i.categoryId))
@@ -86,5 +88,5 @@ export async function GET(req: NextRequest) {
     .map((c) => ({ id: c.id, name: c.name }))
 
   // Same for every customer: cached at the edge for a minute, with stale data served while refreshing.
-  return NextResponse.json({ branch, categories, items }, { headers: { 'Cache-Control': 'public, max-age=60, s-maxage=60, stale-while-revalidate=300' } })
+  return NextResponse.json({ branch, categories, items, ...(offerOnly ? { offerNote: offerOnly.note } : {}) }, { headers: { 'Cache-Control': 'public, max-age=60, s-maxage=60, stale-while-revalidate=300' } })
 }

@@ -70,6 +70,8 @@ export default function CustomerPage() {
   const [categories, setCategories] = useState<MenuCategory[]>([])
   const [items, setItems] = useState<MenuItem[]>([])
   const [promotions, setPromotions] = useState<Promotion[]>([])
+  // Set while the launch offer-only menu is on (the server sends the line to show).
+  const [offerNote, setOfferNote] = useState('')
   const [loading, setLoading] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
 
@@ -148,6 +150,7 @@ export default function CustomerPage() {
       setBranch(data.branch)
       setCategories(data.categories)
       setItems(data.items)
+      setOfferNote(typeof data.offerNote === 'string' ? data.offerNote : '')
       void offersRequest
 
       // Restore a saved cart, dropping anything no longer on the menu and refreshing prices.
@@ -807,6 +810,12 @@ export default function CustomerPage() {
         </section>
         <div className="fk-checker" />
 
+        {!loading && !loadError && offerNote && (
+          <div className="mx-3.5 mt-3 flex items-center gap-2.5 rounded-xl border border-green-200 bg-green-50 px-3.5 py-3 text-[13px] font-semibold leading-snug text-green-800">
+            <span aria-hidden className="text-lg">🎟️</span>
+            <span>{offerNote}</span>
+          </div>
+        )}
         {!loading && !loadError && <OfferBanner promotions={promotions} />}
 
         {/* Category rail */}

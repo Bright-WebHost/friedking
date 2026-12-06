@@ -8,6 +8,7 @@ import { getCustomerPhone } from '@/lib/customer/session'
 import { loyaltyOffer } from '@/lib/loyalty'
 import { isOpenNow } from '@/lib/hours'
 import { activeLimit, istToday } from '@/lib/itemLimits'
+import { isOfferItem, loadOfferOnly } from '@/lib/offerOnly'
 import { calcTotals, formatTime, normalizePhone } from '@/lib/utils'
 import type { PlaceOrderPayload, PlacedOrder } from '@/lib/types'
 
@@ -139,6 +140,11 @@ export async function POST(req: NextRequest) {
       pricePaise: i.price_paise as number,
       quantity: qtyById.get(i.id)!,
     }))
+    // Launch offer-only menu: the website sells only the offer item(s) while it is on.
+    const offerOnly = isDineIn ? null : await loadOfferOnly(supabase, branch.id as string)
+    if (offerOnly && lines.some((l) => !isOfferItem(l.name, offerOnly))) {
+      return bad('Only the launch offer is available to order right now. Please refresh the menu.', 409)
+    }
     const totals = calcTotals(lines)
 
     // Branch rules from Dashboard > Settings: order types, delivery area, minimum order, delivery fee / free delivery.
