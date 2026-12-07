@@ -20,6 +20,12 @@ export default function SuperControls({ onToast }: { onToast: (msg: string) => v
   const [draft, setDraft] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
 
+  const [superEnabled, setSuperEnabled] = useState('false')
+  const [superTime, setSuperTime] = useState('23:55')
+  const [superNumbers, setSuperNumbers] = useState('')
+  const [savingSuperReport, setSavingSuperReport] = useState(false)
+  const [sendingSuperReport, setSendingSuperReport] = useState(false)
+
   const [showAdd, setShowAdd] = useState(false)
   const [newName, setNewName] = useState('')
   const [newEmail, setNewEmail] = useState('')
@@ -54,6 +60,13 @@ export default function SuperControls({ onToast }: { onToast: (msg: string) => v
   useEffect(() => {
     if (active) setDraft({ ...active.settings })
   }, [active?.id, data]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!data?.superShiftReport) return
+    setSuperEnabled(data.superShiftReport.super_shift_report_enabled || 'false')
+    setSuperTime(data.superShiftReport.super_shift_report_time || '23:55')
+    setSuperNumbers(data.superShiftReport.super_shift_report_numbers || '')
+  }, [data])
 
   const changedKeys = useMemo(
     () => (active ? Object.keys(draft).filter((k) => (draft[k] ?? '') !== (active.settings[k] ?? '')) : []),
@@ -139,6 +152,53 @@ export default function SuperControls({ onToast }: { onToast: (msg: string) => v
     }
   }
 
+  const superReportDirty = Boolean(
+    data?.superShiftReport &&
+      (superEnabled !== (data.superShiftReport.super_shift_report_enabled || 'false') ||
+        superTime !== (data.superShiftReport.super_shift_report_time || '23:55') ||
+        superNumbers !== (data.superShiftReport.super_shift_report_numbers || '')),
+  )
+
+  const saveSuperShiftReport = async (e?: FormEvent) => {
+    e?.preventDefault()
+    setSavingSuperReport(true)
+    try {
+      await post({
+        action: 'save_super_shift_report',
+        enabled: superEnabled,
+        time: superTime,
+        numbers: superNumbers,
+      })
+      onToast('Saved owner shift closing receipt settings')
+      await load()
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Save failed')
+    } finally {
+      setSavingSuperReport(false)
+    }
+  }
+
+  const sendSuperShiftReportNow = async () => {
+    setSendingSuperReport(true)
+    try {
+      if (superReportDirty) {
+        await post({
+          action: 'save_super_shift_report',
+          enabled: superEnabled,
+          time: superTime,
+          numbers: superNumbers,
+        })
+      }
+      await post({ action: 'send_super_shift_report_now' })
+      onToast('All-branch shift report queued — will arrive on WhatsApp within 1 minute')
+      await load()
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Could not queue report')
+    } finally {
+      setSendingSuperReport(false)
+    }
+  }
+
   const staff = useMemo(() => {
     const needle = q.trim().toLowerCase()
     return (data?.staff ?? []).filter(
@@ -156,6 +216,61 @@ export default function SuperControls({ onToast }: { onToast: (msg: string) => v
       {data.warnings.map((w, i) => (
         <div key={i} className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">⚠ {w}</div>
       ))}
+
+      <Card
+        title="Owner shift closing receipt (All branches)"
+        hint="Sends one combined shift closing receipt covering all active branches to the owner's WhatsApp number."
+        action={
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => void sendSuperShiftReportNow()}
+              disabled={sendingSuperReport || savingSuperReport}
+              className="rounded-xl border border-zinc-200 bg-white px-3.5 py-2 text-xs font-semibold text-zinc-800 hover:bg-zinc-50 disabled:opacity-50"
+            >
+              {sendingSuperReport ? 'Queuing…' : 'Send report now'}
+            </button>
+            <button
+              type="button"
+              onClick={() => void saveSuperShiftReport()}
+              disabled={!superReportDirty || savingSuperReport}
+              className="rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-40"
+            >
+              {savingSuperReport ? 'Saving…' : 'Save'}
+            </button>
+          </div>
+        }
+      >
+        <form onSubmit={saveSuperShiftReport} className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <Toggle
+              label="Daily all-branch receipt"
+              hint="Automatically sends the combined 4-branch PNG receipt every day."
+              on={superEnabled === 'true'}
+              onChange={(v) => setSuperEnabled(v ? 'true' : 'false')}
+            />
+            <Field
+              label="Send time (IST)"
+              value={superTime}
+              onChange={setSuperTime}
+              placeholder="23:55"
+              hint="HH:MM, 24 hour (IST)"
+            />
+            <Field
+              label="Owner WhatsApp number(s)"
+              value={superNumbers}
+              onChange={setSuperNumbers}
+              placeholder="9852225222, 9180108354"
+              hint="10-digit mobile numbers, comma-separated"
+            />
+          </div>
+          {data.superShiftReport?.super_shift_report_last_status && (
+            <div className="text-xs text-zinc-500">
+              Last report: <span className="font-medium text-zinc-700">{data.superShiftReport.super_shift_report_last_status}</span>
+            </div>
+          )}
+        </form>
+      </Card>
 
       <Card
         title="Outlet settings"

@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { adminForBranchSlug, authorizeSuperAdmin, belongsToProject, getSuperProjects } from '@/lib/super/auth'
+import {
+  normalizeWhatsAppNumbers,
+  readPlatformShiftSettings,
+  SUPER_SHIFT_DEFAULTS,
+} from '@/lib/super/shiftReport'
 import { SETTING_DEFAULTS } from '@/lib/dashboard/settings'
 
 export const dynamic = 'force-dynamic'
@@ -122,7 +127,16 @@ export async function GET() {
     }
   }
 
-  return NextResponse.json({ branches, staff, warnings })
+  let superShiftReport: Record<string, string> = { ...SUPER_SHIFT_DEFAULTS }
+  try {
+    superShiftReport = await readPlatformShiftSettings()
+  } catch (err) {
+    warnings.push(
+      `Owner shift report settings unavailable (${err instanceof Error ? err.message : 'missing platform_settings table'}).`,
+    )
+  }
+
+  return NextResponse.json({ branches, staff, warnings, superShiftReport })
 }
 
 export async function POST(req: NextRequest) {
@@ -243,6 +257,65 @@ export async function POST(req: NextRequest) {
 
     await audit(access, 'super_staff_create', `${email} added as ${role} (${branchId ? branchSlug : 'all outlets'})`, branchId)
     return NextResponse.json({ ok: true, userId: created.user.id })
+  }
+
+  if (body.action === 'save_super_shift_report') {
+    const enabled = String(body.enabled ?? 'false')
+    const time = String(body.time ?? '23:55').trim()
+    const numbers = String(body.numbers ?? '').trim()
+
+    if (enabled !== 'true' && enabled !== 'false') {
+      return NextResponse.json({ message: 'Enabled must be on or off' }, { status: 400 })
+    }
+    if (!HHMM.test(time)) {
+      return NextResponse.json({ message: 'Times must look like 23:55' }, { status: 400 })
+    }
+    const parsedNums = normalizeWhatsAppNumbers(numbers)
+    if (enabled === 'true' && parsedNums.length === 0) {
+      return NextResponse.json({ message: 'Add at least one valid 10-digit WhatsApp number' }, { status: 400 })
+    }
+
+    const nowIso = new Date().toISOString()
+    const rows = [
+      { key: 'super_shift_report_enabled', value: enabled, updated_at: nowIso },
+      { key: 'super_shift_report_time', value: time, updated_at: nowIso },
+      { key: 'super_shift_report_numbers', value: numbers, updated_at: nowIso },
+    ]
+    const { error } = await access.primary.from('platform_settings').upsert(rows, { onConflict: 'key' })
+    if (error) return NextResponse.json({ message: error.message }, { status: 500 })
+
+    await audit(
+      access,
+      'super_shift_report_update',
+      `enabled=${enabled}, time=${time}, numbers=${parsedNums.length}`,
+      null,
+    )
+    return NextResponse.json({ ok: true })
+  }
+
+  if (body.action === 'send_super_shift_report_now') {
+    const { data: numRow } = await access.primary
+      .from('platform_settings')
+      .select('value')
+      .eq('key', 'super_shift_report_numbers')
+      .maybeSingle()
+    const parsedNums = normalizeWhatsAppNumbers(String(numRow?.value ?? ''))
+    if (parsedNums.length === 0) {
+      return NextResponse.json({ message: 'Save at least one valid owner WhatsApp number first' }, { status: 400 })
+    }
+
+    const nowIso = new Date().toISOString()
+    const { error } = await access.primary.from('platform_settings').upsert(
+      [
+        { key: 'super_shift_report_force', value: '1', updated_at: nowIso },
+        { key: 'super_shift_report_last_status', value: 'Queued to send within 1 minute...', updated_at: nowIso },
+      ],
+      { onConflict: 'key' },
+    )
+    if (error) return NextResponse.json({ message: error.message }, { status: 500 })
+
+    await audit(access, 'super_shift_report_send_now', `queued for ${parsedNums.length} number(s)`, null)
+    return NextResponse.json({ ok: true })
   }
 
   return NextResponse.json({ message: 'Unknown action' }, { status: 400 })

@@ -113,8 +113,16 @@ export interface StaffMember {
   created_at: string
 }
 
+export interface SuperShiftReportSettings {
+  super_shift_report_enabled: string
+  super_shift_report_time: string
+  super_shift_report_numbers: string
+  super_shift_report_last_status: string
+}
+
 export interface ControlsResponse {
   branches: BranchControls[]
   staff: StaffMember[]
   warnings: string[]
+  superShiftReport: SuperShiftReportSettings
 }
