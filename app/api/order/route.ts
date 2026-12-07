@@ -249,6 +249,8 @@ export async function POST(req: NextRequest) {
         branch_id: branch.id,
         customer_id: customer.id,
         status: 'pending',
+        // Opened from the WhatsApp "Browse Menu" link (valid token) = a WhatsApp order; otherwise the column default (website).
+        ...(link ? { source: 'whatsapp' } : {}),
         subtotal_paise: totals.subtotalPaise,
         gst_paise: totals.gstPaise,
         total_paise: grandTotalPaise,
