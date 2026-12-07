@@ -196,8 +196,9 @@ export const ordersHandler: Handler = {
     async accept(ctx, b) {
       const order = await getOrder(ctx, b.orderId)
       if (order.status !== 'pending') throw new HttpError(409, `Order #${order.order_number} is already ${order.status}`)
-      const prep = int(b.prepMinutes ?? 20, 'prep time', 1, 240)
-      await moveOrder(ctx, order, 'preparing', { prepMinutes: prep, action: 'accept', detail: `ready in ${prep} min` })
+      // prepMinutes: null means "No time" was chosen (nothing stored); left out means the usual 20.
+      const prep = b.prepMinutes === null ? null : int(b.prepMinutes ?? 20, 'prep time', 1, 240)
+      await moveOrder(ctx, order, 'preparing', { prepMinutes: prep, action: 'accept', detail: prep ? `ready in ${prep} min` : 'accepted, no prep time' })
       return { ok: true }
     },
     async decline(ctx, b) {

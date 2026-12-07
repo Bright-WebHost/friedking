@@ -12,7 +12,7 @@ const REASONS = ['Item unavailable', 'Kitchen full', 'Outside delivery area', 'C
 export default function NewOrderAlert({ onNew, sirenBeat }: { onNew: (o: DOrder) => void; sirenBeat: () => void }) {
   const { api, busy, toast, branch, settings, slug } = useDash()
   const [queue, setQueue] = useState<DOrder[]>([])
-  const [prep, setPrep] = useState(20)
+  const [prep, setPrep] = useState<number | null>(20) // null = "No time" (Bangalore only)
   const [pane, setPane] = useState<'accept' | 'decline'>('accept')
   const [reason, setReason] = useState('')
   const seen = useRef<Set<string> | null>(null)
@@ -86,7 +86,7 @@ export default function NewOrderAlert({ onNew, sirenBeat }: { onNew: (o: DOrder)
   const accept = async () => {
     try {
       await api.post('orders', 'accept', { orderId: o.id, prepMinutes: prep })
-      toast(`#${o.order_number} accepted · ready in ${prep} min`)
+      toast(prep === null ? `#${o.order_number} accepted` : `#${o.order_number} accepted · ready in ${prep} min`)
       if (settings.auto_print === 'true' && !o.printed_at) {
         if (printReceipt({ ...o, status: 'preparing' }, branch, settings)) void api.post('orders', 'printed', { orderId: o.id })
       }
@@ -133,6 +133,7 @@ export default function NewOrderAlert({ onNew, sirenBeat }: { onNew: (o: DOrder)
               <div className="aq">Ready in</div>
               <div className="prep">
                 {PREP.map((m) => <button key={m} aria-pressed={prep === m} onClick={() => setPrep(m)}>{m} min</button>)}
+                {slug === 'bangalore' && <button aria-pressed={prep === null} onClick={() => setPrep(null)}>No time</button>}
               </div>
               <Slide big pulse label="Tap to ACCEPT" color="#3ab757" onDone={accept} />
               <button className="btn ghost" style={{ marginTop: 10 }} onClick={() => setPane('decline')}>Decline this order</button>
