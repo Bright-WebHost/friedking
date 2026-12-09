@@ -49,6 +49,8 @@ export async function POST(req: NextRequest) {
   const link = /^[0-9a-f]{32}$/.test(linkToken) ? await findLink(supabase, linkToken) : null
   const isDineIn = body.orderType === 'dine-in'
   const tableNumber = Number(body.tableNumber)
+  // Dine-in from the menu (no table QR) has no table: it is handled like a takeaway order (phone proof, opening hours) but stored as dine-in.
+  const isTable = isDineIn && body.tableNumber != null
   let phone = link ? link.phone : normalizePhone(String(body.customerPhone ?? ''))
   const verifySecret = /^[0-9a-f]{48}$/.test(String(body.verifySecret ?? '')) ? String(body.verifySecret) : ''
   const name = String((link?.name || body.customerName) ?? '').trim().slice(0, 80)
@@ -60,8 +62,8 @@ export async function POST(req: NextRequest) {
   const pincode = String(body.deliveryPincode ?? '').trim()
   if (!name) return bad('Please enter your name')
   if (orderType !== 'pickup' && orderType !== 'delivery' && orderType !== 'dine-in') return bad('Invalid order type')
-  if (isDineIn && (!Number.isInteger(tableNumber) || tableNumber < 1 || tableNumber > 999)) return bad('Invalid table')
-  if (!isDineIn && !phone && !verifySecret) return bad('Please enter a valid 10-digit mobile number')
+  if (isTable && (!Number.isInteger(tableNumber) || tableNumber < 1 || tableNumber > 999)) return bad('Invalid table')
+  if (!isTable && !phone && !verifySecret) return bad('Please enter a valid 10-digit mobile number')
   if (orderType === 'delivery' && pincode && !/^\d{6}$/.test(pincode)) return bad('Please enter a valid 6-digit pincode, or leave it blank')
   if (paymentMethod !== 'cash') return bad('Invalid payment method')
   if (orderType === 'delivery' && !address) return bad('Please enter your delivery address')
@@ -96,9 +98,9 @@ export async function POST(req: NextRequest) {
 
     // WhatsApp link tokens already prove the phone. External website orders still require OTP.
     let verificationId: string | null = null
-    if (!isDineIn && link) {
+    if (!isTable && link) {
       phone = link.phone
-    } else if (!isDineIn && !(await verificationSkipped(supabase, slug)) && (isSecondaryBranch(slug) || await verificationEnabled(supabase))) {
+    } else if (!isTable && !(await verificationSkipped(supabase, slug)) && (isSecondaryBranch(slug) || await verificationEnabled(supabase))) {
       const { data: v } = verifySecret
         ? await supabase.from('wa_verifications').select('id, phone, verified_at, consumed_at, created_at').eq('secret', verifySecret).maybeSingle()
         : { data: null }
@@ -106,7 +108,7 @@ export async function POST(req: NextRequest) {
       if (link && v.phone !== link.phone) return bad('Please verify from the same WhatsApp number you chatted with.', 403)
       phone = v.phone as string
       verificationId = v.id as string
-    } else if (!phone && !isDineIn) {
+    } else if (!phone && !isTable) {
       return bad('Please enter a valid 10-digit mobile number')
     }
 
@@ -118,7 +120,7 @@ export async function POST(req: NextRequest) {
       .maybeSingle()
     if (!branch) return bad('Branch not found', 404)
     // Delivery and takeaway are only taken while the branch is open (the WhatsApp bot does the same). Dine-in guests are already at a table.
-    if (!isDineIn && !isOpenNow(branch.opens_at as string | null, branch.closes_at as string | null)) {
+    if (!isTable && !isOpenNow(branch.opens_at as string | null, branch.closes_at as string | null)) {
       return bad(`We're closed right now. We're open ${formatTime(branch.opens_at as string | null)} to ${formatTime(branch.closes_at as string | null)}. Please order again when we open.`, 409)
     }
 
@@ -141,7 +143,7 @@ export async function POST(req: NextRequest) {
       quantity: qtyById.get(i.id)!,
     }))
     // Launch offer-only menu: the website sells only the offer item(s) while it is on.
-    const offerOnly = isDineIn ? null : await loadOfferOnly(supabase, branch.id as string)
+    const offerOnly = isTable ? null : await loadOfferOnly(supabase, branch.id as string)
     if (offerOnly && lines.some((l) => !isOfferItem(l.name, offerOnly))) {
       return bad('Only the launch offer is available to order right now. Please refresh the menu.', 409)
     }
@@ -163,7 +165,7 @@ export async function POST(req: NextRequest) {
     // login cookie, so nobody can spend someone else's points by typing their number. The server decides how many.
     let loyaltyPoints = 0
     let loyaltyPaise = 0
-    if (body.redeemPoints === true && !isDineIn && phone) {
+    if (body.redeemPoints === true && !isTable && phone) {
       const sessionPhone = await getCustomerPhone(slug)
       const proven = !!link || !!verificationId || (!!sessionPhone && sessionPhone === phone)
       if (proven) {
@@ -178,7 +180,7 @@ export async function POST(req: NextRequest) {
     // Dine-in: attach to the open tab of the table (or open it). No OTP: the customer is sitting at the table.
     let sessionId: string | null = null
     let tableHasPreviousRounds = false
-    if (isDineIn) {
+    if (isTable) {
       const table = await findTable(supabase, branch.id, tableNumber)
       if (!table) return bad(`Table ${tableNumber} was not found. Please ask the staff.`, 404)
       const open = await openSession(supabase, table.id)
@@ -259,7 +261,7 @@ export async function POST(req: NextRequest) {
         delivery_address: orderType === 'delivery' ? address : null,
         delivery_pincode: orderType === 'delivery' ? pincode : null,
         ...(deliveryFeePaise > 0 ? { delivery_fee_paise: deliveryFeePaise } : {}),
-        ...(isDineIn ? { table_session_id: sessionId, table_number: tableNumber } : {}),
+        ...(isTable ? { table_session_id: sessionId, table_number: tableNumber } : {}),
         ...(loyaltyPoints > 0 ? { loyalty_points_redeemed: loyaltyPoints, loyalty_discount_paise: loyaltyPaise } : {}),
         special_instructions: notes || null,
         idempotency_key: idempotencyKey,
@@ -325,7 +327,7 @@ export async function POST(req: NextRequest) {
         // Added later (additive): pincode, delivery fee and table number. totalPaise includes the delivery fee.
         deliveryPincode: orderType === 'delivery' ? pincode : null,
         deliveryFeePaise,
-        tableNumber: isDineIn ? tableNumber : null,
+        tableNumber: isTable ? tableNumber : null,
         // Added 2026-11-19 (additive): reward points used on this order. totalPaise is after the points discount.
         loyaltyPointsRedeemed: loyaltyPoints,
         loyaltyDiscountPaise: loyaltyPaise,

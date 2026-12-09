@@ -30,7 +30,9 @@ Used by: n8n `Fried King | Send OTP`. Name is stored in `branch_settings.otp_tem
 
 ---
 
-## 2. `friedking_order_updates` (Active - receipt sent after order creation/acceptance)
+## 2. `friedking_order_updates` (Pandeshwar, Kadri) / `friedking_order_confirmation` (Falnir, switched 2026-12-08)
+
+**Falnir** uses `friedking_order_confirmation`: same image header and body text, but positional variables `{{1}}` name, `{{2}}` order number, `{{3}}` status, `{{4}}` total, `{{5}}` branch. Set in n8n `Fried King Falnir | Order Events` (Build Message / Build Outgoing). The details below describe `friedking_order_updates`, which the other branches still use.
 
 | Field | Value |
 |---|---|

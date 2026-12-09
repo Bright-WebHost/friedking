@@ -138,7 +138,7 @@ export async function moveOrder(ctx: Ctx, order: OrderRow, to: Status, opts: {
         ? { kind: 'accepted', receipt: sendAcceptanceReceipt, windowOnly: true }
         : to === 'ready' && order.order_type === 'pickup'
           ? { kind: 'ready_for_pickup', windowOnly: true }
-          : to === 'delivered' && order.order_type !== 'dine-in'
+          : to === 'delivered' && !(order.order_type === 'dine-in' && order.table_session_id)
             ? { kind: 'thank_you', windowOnly: true }
             : null
     await emitOrderEvent(ctx, order.id, 'order_status_changed', {
@@ -230,7 +230,7 @@ export const ordersHandler: Handler = {
         expectedRiderId: b.expectedRiderId,
         sendInvoice: b.sendInvoice !== false, detail: b.paymentCollected ? 'marked done + payment collected' : 'marked done',
       })
-      if (b.sendInvoice && order.order_type !== 'dine-in') {
+      if (b.sendInvoice && !(order.order_type === 'dine-in' && order.table_session_id)) {
         await emitOrderEvent(ctx, order.id, 'invoice_requested', { orderNumber: order.order_number, requestedBy: ctx.staff.name })
       }
       return { ok: true }

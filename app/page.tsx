@@ -94,6 +94,8 @@ export default function CustomerPage() {
   // Asked once when the customer opens the menu: delivery or takeaway (skipped for a table QR).
   const [orderChosen, setOrderChosen] = useState(false)
   const [rules, setRules] = useState<DeliveryRules | null>(null)
+  // The order-type sheet waits for the branch rules (so Dine-in does not pop in late), but never longer than the rules request takes.
+  const [rulesSettled, setRulesSettled] = useState(false)
   const [celebrate, setCelebrate] = useState(false)
   // Dine-in: ?table=3 (table QR) or a WhatsApp link from a customer who has an open table.
   const [tableNo, setTableNo] = useState<number | null>(null)
@@ -138,6 +140,11 @@ export default function CustomerPage() {
     setLoading(true)
     setLoadError(null)
     setScreen('menu')
+    setRulesSettled(false)
+    // Rules load together with the menu (they used to start only after the menu came back).
+    void fetch(`/api/rules?branch=${encodeURIComponent(slug)}`)
+      .then(readJson).then((d) => { if (d.rules) setRules(d.rules) }).catch(() => undefined)
+      .finally(() => setRulesSettled(true))
     try {
       // Start the offers request together with the menu; it must not hold the menu back.
       const offersRequest = fetch(`/api/promotions?branch=${encodeURIComponent(slug)}`)
@@ -164,8 +171,6 @@ export default function CustomerPage() {
         })
       } catch { /* storage unavailable */ }
       setCart(restored)
-      void fetch(`/api/rules?branch=${encodeURIComponent(slug)}`, { cache: 'no-store' })
-        .then(readJson).then((d) => { if (d.rules) setRules(d.rules) }).catch(() => undefined)
       try {
         const last = JSON.parse(localStorage.getItem('fk-addr') ?? 'null')
         if (last && typeof last.text === 'string' && (!last.pincode || /^\d{6}$/.test(last.pincode))) setAddr(last)
@@ -506,7 +511,7 @@ export default function CustomerPage() {
             <p className="mt-4 inline-flex flex-wrap justify-center gap-x-2 rounded-full bg-fk-bg px-4 py-1.5 text-sm font-medium">
               <span>{formatPrice(placed.totalPaise)}</span>·
               <span>Cash</span>·
-              <span>{orderType === 'pickup' ? 'Takeaway' : 'Delivery'}</span>
+              <span>{orderType === 'pickup' ? 'Takeaway' : orderType === 'dine-in' ? 'Dine-in' : 'Delivery'}</span>
             </p>
             {!!placed.pointsRedeemed && <p className="mt-3 text-sm font-semibold text-amber-700">🎁 {placed.pointsRedeemed} reward points used on this order</p>}
             <p className="mt-4 text-sm text-fk-muted">The branch will confirm your order shortly.</p>
@@ -555,7 +560,7 @@ export default function CustomerPage() {
               <div><p className="text-sm font-extrabold">Dine-in · Table {tableNo}</p><p className="text-xs text-fk-muted">Your order goes straight to the kitchen. No OTP needed.</p></div>
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-1 rounded-2xl bg-white p-1 shadow-sm ring-1 ring-fk-line" role="group" aria-label="Order type">
+            <div className={`grid gap-1 rounded-2xl bg-white p-1 shadow-sm ring-1 ring-fk-line ${rules?.dineIn ? 'grid-cols-3' : 'grid-cols-2'}`} role="group" aria-label="Order type">
               {(!rules || rules.pickup) && (
                 <button type="button" onClick={() => setOrderType('pickup')} aria-pressed={orderType === 'pickup'}
                   className={`flex items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-bold transition ${orderType === 'pickup' ? 'bg-fk-red text-white shadow' : 'text-fk-muted'}`}>
@@ -566,6 +571,12 @@ export default function CustomerPage() {
                 <button type="button" onClick={() => setOrderType('delivery')} aria-pressed={orderType === 'delivery'}
                   className={`flex items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-bold transition ${orderType === 'delivery' ? 'bg-fk-red text-white shadow' : 'text-fk-muted'}`}>
                   <Bike className="h-4 w-4" /> Delivery
+                </button>
+              )}
+              {rules?.dineIn && (
+                <button type="button" onClick={() => setOrderType('dine-in')} aria-pressed={orderType === 'dine-in'}
+                  className={`flex items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-bold transition ${orderType === 'dine-in' ? 'bg-fk-red text-white shadow' : 'text-fk-muted'}`}>
+                  <Utensils className="h-4 w-4" /> Dine-in
                 </button>
               )}
             </div>
@@ -601,7 +612,7 @@ export default function CustomerPage() {
                   onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
                 />
               </div>}
-              {orderType === 'dine-in' && !linked && !tableInfo?.hasContact && (
+              {tableNo !== null && !linked && !tableInfo?.hasContact && (
                 <div className="space-y-1.5">
                   <div className="flex items-center rounded-xl border border-fk-line bg-white transition focus-within:border-fk-red focus-within:ring-1 focus-within:ring-fk-red">
                     <span className="pl-4 text-base font-medium text-fk-muted sm:text-sm">+91</span>
@@ -711,7 +722,7 @@ export default function CustomerPage() {
             </p>
           )}
 
-          {closedNow && orderType !== 'dine-in' && (
+          {closedNow && tableNo === null && (
             <p role="alert" className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900">
               <Clock className="mt-0.5 h-4 w-4 shrink-0" /> We&apos;re closed right now. We&apos;re open {formatTime(branch?.opensAt ?? null)} to {formatTime(branch?.closesAt ?? null)}. You can place your order when we open.
             </p>
@@ -719,10 +730,10 @@ export default function CustomerPage() {
 
           <button
             onClick={placeOrder}
-            disabled={submitting || cart.length === 0 || minOrderShort > 0 || (closedNow && orderType !== 'dine-in')}
+            disabled={submitting || cart.length === 0 || minOrderShort > 0 || (closedNow && tableNo === null)}
             className="flex w-full items-center justify-center gap-2 rounded-[14px] bg-fk-red py-4 text-base font-bold text-white shadow-md shadow-red-500/20 transition hover:bg-fk-red-dark disabled:opacity-60"
           >
-            {submitting ? (<><Loader2 className="h-4 w-4 animate-spin" /> Placing order</>) : (<>{orderType === 'dine-in' ? 'Send to kitchen' : 'Place order'} · {formatPrice(grandTotalPaise)}</>)}
+            {submitting ? (<><Loader2 className="h-4 w-4 animate-spin" /> Placing order</>) : (<>{tableNo !== null ? 'Send to kitchen' : 'Place order'} · {formatPrice(grandTotalPaise)}</>)}
           </button>
         </div>
         <AnimatePresence>
@@ -797,7 +808,7 @@ export default function CustomerPage() {
                 </div>
               ) : orderChosen && (
                 <button onClick={() => setOrderChosen(false)} className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-white/20 px-3 py-1 text-xs font-bold">
-                  {orderType === 'delivery' ? <Bike className="h-3.5 w-3.5" /> : <Store className="h-3.5 w-3.5" />} {orderType === 'delivery' ? 'Delivery' : 'Takeaway'} · Change
+                  {orderType === 'delivery' ? <Bike className="h-3.5 w-3.5" /> : orderType === 'dine-in' ? <Utensils className="h-3.5 w-3.5" /> : <Store className="h-3.5 w-3.5" />} {orderType === 'delivery' ? 'Delivery' : orderType === 'dine-in' ? 'Dine-in' : 'Takeaway'} · Change
                 </button>
               )}
               {tableNo === null && (
@@ -1076,7 +1087,7 @@ export default function CustomerPage() {
           </>
         )}
       </AnimatePresence>
-      {!loading && !loadError && !orderChosen && screen === 'menu' && (
+      {!loading && rulesSettled && !loadError && !orderChosen && screen === 'menu' && (
         <OrderTypeWelcome
           branchName={shortName(branch?.name)} rules={rules}
           onPick={(t) => { setOrderType(t); setOrderChosen(true) }}
@@ -1362,12 +1373,15 @@ function TotalsBlock({ subtotalPaise, gstPaise, totalPaise, deliveryFeePaise = 0
 }
 
 /** Shown once when the menu opens: delivery or takeaway. */
-function OrderTypeWelcome({ branchName, rules, onPick }: { branchName: string; rules: DeliveryRules | null; onPick: (t: 'pickup' | 'delivery') => void }) {
+function OrderTypeWelcome({ branchName, rules, onPick }: { branchName: string; rules: DeliveryRules | null; onPick: (t: 'pickup' | 'delivery' | 'dine-in') => void }) {
   const canDeliver = !rules || rules.delivery
   const canPickup = !rules || rules.pickup
+  const canDine = !!rules && rules.dineIn
   // A branch that offers only one way needs no question.
   useEffect(() => {
-    if (rules && rules.delivery !== rules.pickup) onPick(rules.delivery ? 'delivery' : 'pickup')
+    if (!rules) return
+    const ways = ([rules.delivery && 'delivery', rules.pickup && 'pickup', rules.dineIn && 'dine-in'].filter(Boolean)) as ('delivery' | 'pickup' | 'dine-in')[]
+    if (ways.length === 1) onPick(ways[0])
   }, [rules, onPick])
   const offer = rules && rules.freeAbovePaise > 0 ? `Free delivery above ${formatPrice(rules.freeAbovePaise)}` : rules && rules.feePaise > 0 ? `Delivery fee ${formatPrice(rules.feePaise)}` : 'Hot at your door'
   return (
@@ -1394,6 +1408,13 @@ function OrderTypeWelcome({ branchName, rules, onPick }: { branchName: string; r
             <button onClick={() => onPick('pickup')} className="group flex items-center gap-4 rounded-2xl border border-fk-line p-4 text-left transition hover:border-fk-red hover:shadow-md">
               <span className="rounded-2xl bg-fk-tint p-3.5 text-fk-red transition group-hover:bg-fk-red group-hover:text-white"><Store className="h-6 w-6" /></span>
               <span className="flex-1"><span className="block text-[17px] font-extrabold">Takeaway</span><span className="block text-[13px] text-fk-muted">Pick it up at the branch</span></span>
+              <ChevronRight className="h-5 w-5 text-fk-line group-hover:text-fk-red" />
+            </button>
+          )}
+          {canDine && (
+            <button onClick={() => onPick('dine-in')} className="group flex items-center gap-4 rounded-2xl border border-fk-line p-4 text-left transition hover:border-fk-red hover:shadow-md">
+              <span className="rounded-2xl bg-fk-tint p-3.5 text-fk-red transition group-hover:bg-fk-red group-hover:text-white"><Utensils className="h-6 w-6" /></span>
+              <span className="flex-1"><span className="block text-[17px] font-extrabold">Dine-in</span><span className="block text-[13px] text-fk-muted">Eat at the branch</span></span>
               <ChevronRight className="h-5 w-5 text-fk-line group-hover:text-fk-red" />
             </button>
           )}
